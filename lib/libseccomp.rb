@@ -8,7 +8,10 @@ require_relative "seccomp/arch"
 require_relative "seccomp/syscall"
 require_relative "seccomp/arg"
 require_relative "seccomp/attributes"
+require_relative "seccomp/dsl"
 require_relative "seccomp/filter"
+require_relative "seccomp/notification"
+require_relative "seccomp/notifier"
 
 module Seccomp
   LibraryVersion = Struct.new(:major, :minor, :micro) do
@@ -33,6 +36,17 @@ module Seccomp
 
     def supports?(feature)
       LowLevel.supports?(feature)
+    end
+
+    def filter(default: :kill_process, &block)
+      filter = Filter.new(default)
+      return filter unless block
+
+      block.arity.zero? ? filter.instance_eval(&block) : block.call(filter)
+      completed = true
+      filter
+    ensure
+      filter&.close if block && !completed
     end
   end
 end

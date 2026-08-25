@@ -1,0 +1,97 @@
+# frozen_string_literal: true
+
+require "fiddle"
+
+RSpec.describe "user notifications", :live do
+  include ForkHelper
+
+  let(:getppid) do
+    syscall = Fiddle::Function.new(Fiddle::Handle::DEFAULT["syscall"],
+                                   [Fiddle::TYPE_LONG], Fiddle::TYPE_LONG)
+    -> { syscall.call(Seccomp::Syscall.number(:getppid)) }
+  end
+
+  def with_notification
+    queue = Queue.new
+    supervisor = Thread.new do
+      notification = queue.pop.receive(timeout: 2)
+      yield notification
+    end
+    filter = Seccomp::Filter.new(:allow)
+    filter.notify(:getppid)
+    filter.load!
+    queue << filter.notifier
+    [getppid.call, supervisor.value]
+  end
+
+  it "receives and supplies a syscall result" do
+    payload, status = in_sandbox do
+      with_notification do |notification|
+        attributes = [notification.syscall, notification.args.length]
+        notification.allow(123)
+        attributes
+      end
+    end
+
+    value, attributes = Marshal.load(payload).last
+    expect(status).to be_success
+    expect(value).to eq(123)
+    expect(attributes).to eq([Seccomp::Syscall.number(:getppid), 6])
+  end
+
+  it "continues the intercepted syscall" do
+    payload, status = in_sandbox do
+      expected = Process.ppid
+      actual, = with_notification(&:continue!)
+      [actual, expected]
+    end
+
+    expect(status).to be_success
+    actual, expected = Marshal.load(payload).last
+    expect(actual).to eq(expected)
+  end
+
+  it "invalidates an id after responding" do
+    payload, status = in_sandbox do
+      _, valid = with_notification do |notification|
+        notification.allow
+        notification.valid?
+      end
+      valid
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, false])
+  end
+
+  it "normalizes errno signs when denying" do
+    payload, status = in_sandbox do
+      result, = with_notification { |notification| notification.deny(Errno::EPERM) }
+      [result, Fiddle.last_error]
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, [-1, Errno::EPERM::Errno]])
+  end
+
+  it "installs a file descriptor in the target" do
+    skip "seccomp_notify_addfd unavailable" unless Seccomp.supports?(:notify_addfd)
+
+    payload, status = in_sandbox do
+      File.open("/etc/hostname") do |source|
+        target_fd, installed_fd = with_notification do |notification|
+          installed = notification.add_fd(source)
+          notification.allow(installed)
+          installed
+        end
+        target = IO.for_fd(target_fd, autoclose: false)
+        [target_fd, installed_fd, target.read]
+      end
+    end
+
+    target_fd, installed_fd, contents = Marshal.load(payload).last
+    expect(status).to be_success
+    expect(target_fd).to eq(installed_fd)
+    expect(contents).not_to be_empty
+  end
+end

@@ -28,5 +28,12 @@ Metrics/BlockLength:
 
 Naming/MethodParameterName:
   AllowedNames:
+    - fd
+    - id
     - io
     - op
+    - val
+
+Security/MarshalLoad:
+  Exclude:
+    - "spec/live/**/*"

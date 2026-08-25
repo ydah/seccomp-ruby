@@ -82,6 +82,9 @@ seccomp_ext_supports(VALUE self, VALUE feature)
 #if defined(HAVE_SECCOMP_NOTIFY_ALLOC)
     if (id == rb_intern("notify")) return Qtrue;
 #endif
+#if defined(HAVE_SECCOMP_NOTIFY_ADDFD)
+    if (id == rb_intern("notify_addfd")) return Qtrue;
+#endif
 #if defined(HAVE_SECCOMP_TRANSACTION_START) && defined(HAVE_SECCOMP_TRANSACTION_COMMIT) && defined(HAVE_SECCOMP_TRANSACTION_REJECT)
     if (id == rb_intern("transaction")) return Qtrue;
 #endif

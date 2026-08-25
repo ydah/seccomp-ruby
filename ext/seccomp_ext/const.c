@@ -121,4 +121,13 @@ seccomp_ext_init_constants(void)
 
     rb_define_const(mSeccompLowLevel, "NR_SCMP_ERROR", INT2NUM(__NR_SCMP_ERROR));
     rb_define_const(mSeccompLowLevel, "NR_SCMP_UNDEF", INT2NUM(__NR_SCMP_UNDEF));
+#ifdef SECCOMP_USER_NOTIF_FLAG_CONTINUE
+    CONST(mSeccompLowLevel, "USER_NOTIF_FLAG_CONTINUE", SECCOMP_USER_NOTIF_FLAG_CONTINUE);
+#endif
+#ifdef SECCOMP_ADDFD_FLAG_SETFD
+    CONST(mSeccompLowLevel, "ADDFD_FLAG_SETFD", SECCOMP_ADDFD_FLAG_SETFD);
+#endif
+#ifdef SECCOMP_ADDFD_FLAG_SEND
+    CONST(mSeccompLowLevel, "ADDFD_FLAG_SEND", SECCOMP_ADDFD_FLAG_SEND);
+#endif
 }

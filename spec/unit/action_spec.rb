@@ -11,4 +11,12 @@ RSpec.describe Seccomp::Action do
     expect { described_class.trace(65_536) }.to raise_error(ArgumentError)
     expect { described_class.resolve(:missing) }.to raise_error(ArgumentError)
   end
+
+  it "supports parameterized traps when provided by the C header" do
+    if Seccomp.supports?(:trapx)
+      expect(described_class.trap(7)).to eq(described_class::TRAP | 7)
+    else
+      expect { described_class.trap(7) }.to raise_error(Seccomp::NotSupportedError)
+    end
+  end
 end

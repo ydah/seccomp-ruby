@@ -23,7 +23,11 @@ abort "libseccomp >= 2.5 is required" unless have_library("seccomp", "seccomp_in
   SCMP_ARCH_SH
   SCMP_ARCH_SHEB
   SCMP_ARCH_RISCV64
-].each { |macro| have_macro(macro, "seccomp.h") }
+].each do |macro|
+  # mkmf exposes extra compiler definitions through this global.
+  # rubocop:disable-next Style/GlobalVars
+  $defs << "-DHAVE_#{macro}" if have_macro(macro, "seccomp.h")
+end
 
 %w[
   SCMP_FLTATR_CTL_WAITKILL

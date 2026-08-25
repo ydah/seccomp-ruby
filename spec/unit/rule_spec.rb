@@ -37,7 +37,17 @@ RSpec.describe "filter rules and exports" do
 
   it "rejects non-comparison rule arguments" do
     Seccomp::Filter.open(:allow) do |filter|
-      expect { filter.allow(:write, :invalid) }.to raise_error(TypeError)
+      expect { filter.add_rule(:allow, :write, :invalid) }.to raise_error(TypeError)
+    end
+  end
+
+  it "precomputes when supported by the linked library" do
+    Seccomp::Filter.open(:allow) do |filter|
+      if Seccomp.supports?(:precompute)
+        expect(filter.precompute).to equal(filter)
+      else
+        expect { filter.precompute }.to raise_error(Seccomp::NotSupportedError)
+      end
     end
   end
 end

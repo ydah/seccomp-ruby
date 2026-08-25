@@ -1,6 +1,7 @@
 #include "seccomp_ext.h"
 #include <errno.h>
 #include <ruby/thread.h>
+#include <unistd.h>
 
 struct seccomp_export_args {
     scmp_filter_ctx ctx;
@@ -19,6 +20,20 @@ struct seccomp_precompute_args {
     scmp_filter_ctx ctx;
     int rc;
 };
+
+struct seccomp_load_args {
+    scmp_filter_ctx ctx;
+    int rc;
+};
+
+static void *
+seccomp_ext_load_without_gvl(void *pointer)
+{
+    struct seccomp_load_args *args = pointer;
+
+    args->rc = seccomp_load(args->ctx);
+    return NULL;
+}
 
 static void *
 seccomp_ext_export_pfc_without_gvl(void *pointer)
@@ -65,6 +80,10 @@ seccomp_filter_free(void *pointer)
 {
     seccomp_filter_t *filter = pointer;
 
+    if (filter->notify_fd >= 0) {
+        close(filter->notify_fd);
+        filter->notify_fd = -1;
+    }
     if (filter->ctx != NULL) {
         seccomp_release(filter->ctx);
         filter->ctx = NULL;
@@ -124,6 +143,10 @@ seccomp_ext_filter_release(VALUE self, VALUE object)
 
     (void)self;
     TypedData_Get_Struct(object, seccomp_filter_t, &seccomp_filter_type, filter);
+    if (filter->notify_fd >= 0) {
+        close(filter->notify_fd);
+        filter->notify_fd = -1;
+    }
     if (filter->ctx != NULL) {
         seccomp_release(filter->ctx);
         filter->ctx = NULL;
@@ -389,6 +412,83 @@ seccomp_ext_filter_precompute(VALUE self, VALUE object)
 #endif
 }
 
+static VALUE
+seccomp_ext_filter_load(VALUE self, VALUE object)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    struct seccomp_load_args args = {.ctx = filter->ctx, .rc = 0};
+
+    (void)self;
+    rb_thread_call_without_gvl(seccomp_ext_load_without_gvl, &args, RUBY_UBF_IO, NULL);
+    if (args.rc == 0)
+        filter->loaded = 1;
+    return INT2NUM(args.rc);
+}
+
+static VALUE
+seccomp_ext_filter_loaded(VALUE self, VALUE object)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+    (void)self;
+    return filter->loaded ? Qtrue : Qfalse;
+}
+
+static VALUE
+seccomp_ext_filter_transaction_start(VALUE self, VALUE object)
+{
+#ifdef HAVE_SECCOMP_TRANSACTION_START
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    int rc;
+
+    (void)self;
+    rc = seccomp_transaction_start(filter->ctx);
+    if (rc == 0)
+        filter->in_transaction = 1;
+    return INT2NUM(rc);
+#else
+    (void)self;
+    (void)object;
+    rb_raise(rb_path2class("Seccomp::NotSupportedError"), "transactions unavailable");
+#endif
+}
+
+static VALUE
+seccomp_ext_filter_transaction_commit(VALUE self, VALUE object)
+{
+#ifdef HAVE_SECCOMP_TRANSACTION_COMMIT
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    int rc;
+
+    (void)self;
+    rc = seccomp_transaction_commit(filter->ctx);
+    if (rc == 0)
+        filter->in_transaction = 0;
+    return INT2NUM(rc);
+#else
+    (void)self;
+    (void)object;
+    rb_raise(rb_path2class("Seccomp::NotSupportedError"), "transactions unavailable");
+#endif
+}
+
+static VALUE
+seccomp_ext_filter_transaction_reject(VALUE self, VALUE object)
+{
+#ifdef HAVE_SECCOMP_TRANSACTION_REJECT
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+    (void)self;
+    seccomp_transaction_reject(filter->ctx);
+    filter->in_transaction = 0;
+    return INT2NUM(0);
+#else
+    (void)self;
+    (void)object;
+    rb_raise(rb_path2class("Seccomp::NotSupportedError"), "transactions unavailable");
+#endif
+}
+
 void
 seccomp_ext_init_filter(void)
 {
@@ -419,4 +519,12 @@ seccomp_ext_init_filter(void)
                                seccomp_ext_filter_export_bpf_mem, 1);
     rb_define_singleton_method(mSeccompLowLevel, "precompute",
                                seccomp_ext_filter_precompute, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "load", seccomp_ext_filter_load, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "loaded?", seccomp_ext_filter_loaded, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "transaction_start",
+                               seccomp_ext_filter_transaction_start, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "transaction_commit",
+                               seccomp_ext_filter_transaction_commit, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "transaction_reject",
+                               seccomp_ext_filter_transaction_reject, 1);
 }
