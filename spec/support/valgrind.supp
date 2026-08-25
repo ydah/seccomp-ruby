@@ -1,0 +1,16 @@
+{
+  ruby_bare_vm_at_exit
+  Memcheck:Leak
+  match-leak-kinds: definite
+  fun:calloc
+  ...
+  fun:Init_BareVM
+}
+
+{
+  ruby_setproctitle_at_exit
+  Memcheck:Leak
+  match-leak-kinds: definite
+  fun:calloc
+  fun:ruby_init_setproctitle
+}

@@ -23,4 +23,57 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
-      - run: bundle exec rake
+      - run: bundle exec rake compile spec:unit spec:live rubocop
+
+  libseccomp-2-6:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y autoconf automake gperf libtool
+      - run: |
+          git clone --branch v2.6.1 --depth 1 https://github.com/seccomp/libseccomp /tmp/libseccomp
+          cd /tmp/libseccomp
+          ./autogen.sh
+          ./configure --prefix=/usr/local
+          make -j2
+          sudo make install
+          sudo ldconfig
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+      - run: bundle exec rake compile spec:unit spec:live
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libseccomp-dev valgrind
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+      - run: bundle exec rake compile rbs yard
+      - run: >-
+          RUBY_FREE_AT_EXIT=1 valgrind --leak-check=full --show-leak-kinds=definite
+          --errors-for-leak-kinds=definite --error-exitcode=1 --undef-value-errors=no
+          --max-stackframe=8388608 --suppressions=spec/support/valgrind.supp
+          ruby -Ilib -e 'require "libseccomp";
+          1000.times { Seccomp::Filter.new(:allow).close }; GC.start'
+
+  aarch64:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libseccomp-dev
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: true
+      - run: bundle exec rake compile spec:unit spec:live

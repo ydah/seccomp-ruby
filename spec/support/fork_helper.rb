@@ -7,6 +7,7 @@ module ForkHelper
   def in_sandbox(timeout: 5)
     reader, writer = IO.pipe
     pid = fork do
+      Process.setrlimit(:CORE, 0, 0)
       reader.close
       begin
         Marshal.dump([:ok, yield], writer)

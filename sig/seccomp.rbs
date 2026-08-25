@@ -1,0 +1,233 @@
+module Seccomp
+  VERSION: String
+
+  type errno = Integer | SystemCallError | singleton(SystemCallError)
+  type action = Integer | Symbol | String | [Symbol, untyped]
+  type arch = Integer | Symbol | String
+  type syscall = Integer | Symbol | String
+
+  def self.library_version: () -> LibraryVersion
+  def self.api_level: () -> Integer
+  def self.api_level=: (Integer) -> Integer
+  def self.supports?: (Symbol) -> bool
+  def self.filter: (?default: action) { (Filter) -> untyped } -> Filter
+                 | (?default: action) { () -> untyped } -> Filter
+                 | (?default: action) -> Filter
+
+  class LibraryVersion
+    attr_accessor major: Integer
+    attr_accessor minor: Integer
+    attr_accessor micro: Integer
+    def to_s: () -> String
+  end
+
+  class Error < StandardError
+    attr_reader errno: Integer?
+    attr_reader call: String?
+    def initialize: (?String?, ?errno: Integer?, ?call: String?) -> void
+    def self.check!: (Integer, call: String, ?hint: String?) -> Integer
+  end
+  class PermissionError < Error; end
+  class KernelError < Error; end
+  class ArchError < Error; end
+  class ExistsError < Error; end
+  class InvalidArgumentError < Error; end
+  class NotFoundError < Error; end
+  class OutOfMemoryError < Error; end
+  class NotSupportedError < Error; end
+  class ValueRangeError < Error; end
+  class ThreadSyncError < Error; end
+  class UnknownSyscallError < Error; end
+  class ClosedFilterError < Error; end
+  class NotificationError < Error; end
+  class NotificationCanceledError < NotificationError; end
+
+  module LowLevel
+    class Context; end
+
+    def self.version: () -> [Integer, Integer, Integer]
+    def self.api_get: () -> Integer
+    def self.api_set: (Integer) -> Integer
+    def self.supports?: (Symbol) -> bool
+    def self.init: (Integer) -> Context
+    def self.release: (Context) -> nil
+    def self.closed?: (Context) -> bool
+    def self.reset: (Context, Integer) -> Integer
+    def self.merge: (Context, Context) -> Integer
+    def self.attr_get: (Context, Integer) -> [Integer, Integer]
+    def self.attr_set: (Context, Integer, Integer) -> Integer
+    def self.arch_add: (Context, Integer) -> Integer
+    def self.arch_remove: (Context, Integer) -> Integer
+    def self.arch_exist: (Context, Integer) -> Integer
+    def self.arch_resolve_name: (String) -> Integer
+    def self.arch_native: () -> Integer
+    def self.syscall_resolve_name: (String) -> Integer
+    def self.syscall_resolve_name_arch: (Integer, String) -> Integer
+    def self.syscall_resolve_name_rewrite: (Integer, String) -> Integer
+    def self.syscall_resolve_num_arch: (Integer, Integer) -> String?
+    def self.rule_add_array: (Context, Integer, Integer, Array[[Integer, Integer, Integer, Integer]]) -> Integer
+    def self.rule_add_exact_array: (Context, Integer, Integer, Array[[Integer, Integer, Integer, Integer]]) -> Integer
+    def self.syscall_priority: (Context, Integer, Integer) -> Integer
+    def self.export_pfc: (Context, Integer) -> Integer
+    def self.export_bpf: (Context, Integer) -> Integer
+    def self.export_bpf_mem: (Context) -> [Integer, String?]
+    def self.precompute: (Context) -> Integer
+    def self.load: (Context) -> Integer
+    def self.loaded?: (Context) -> bool
+    def self.transaction_start: (Context) -> Integer
+    def self.transaction_commit: (Context) -> Integer
+    def self.transaction_reject: (Context) -> Integer
+    def self.notify_fd: (Context) -> Integer
+    def self.notify_receive: (Integer) -> [Integer, Hash[Symbol, untyped]?]
+    def self.notify_respond: (Integer, Integer, Integer, Integer, Integer) -> Integer
+    def self.notify_id_valid: (Integer, Integer) -> Integer
+    def self.notify_addfd: (Integer, Integer, Integer, Integer, Integer, Integer) -> Integer
+  end
+
+  module Action
+    KILL_PROCESS: Integer
+    KILL_THREAD: Integer
+    KILL: Integer
+    TRAP: Integer
+    NOTIFY: Integer
+    LOG: Integer
+    ALLOW: Integer
+
+    def self.errno: (errno) -> Integer
+    def self.trace: (Integer) -> Integer
+    def self.trap: (?Integer) -> Integer
+    def self.resolve: (action) -> Integer
+    def self.describe: (Integer) -> String
+  end
+
+  module Arch
+    def self.all: () -> Hash[Symbol, Integer]
+    def self.native: () -> Integer
+    def self.resolve: (arch) -> Integer
+    def self.name: (Integer) -> Symbol?
+  end
+
+  module Syscall
+    def self.number: (syscall, ?arch: arch?, ?rewrite: bool) -> Integer
+    def self.name: (Integer, ?arch: arch) -> String?
+  end
+
+  module Compare; end
+  module FilterAttr; end
+
+  class ArgCmp
+    attr_reader arg: Integer
+    attr_reader op: Integer
+    attr_reader datum_a: Integer
+    attr_reader datum_b: Integer
+    def initialize: (arg: Integer, op: Symbol, datum_a: Integer, ?datum_b: Integer, ?width: Integer) -> void
+    def to_a: () -> [Integer, Integer, Integer, Integer]
+  end
+
+  module Arg
+    class Reference
+      def initialize: (Integer) -> void
+      def ne: (Integer, ?width: Integer) -> ArgCmp
+      def lt: (Integer, ?width: Integer) -> ArgCmp
+      def le: (Integer, ?width: Integer) -> ArgCmp
+      def eq: (Integer, ?width: Integer) -> ArgCmp
+      def ge: (Integer, ?width: Integer) -> ArgCmp
+      def gt: (Integer, ?width: Integer) -> ArgCmp
+      def ==: (Integer, ?width: Integer) -> ArgCmp
+      def masked_eq: (mask: Integer, value: Integer, ?width: Integer) -> ArgCmp
+    end
+
+    module DSL
+      def arg: (Integer) -> Reference
+    end
+  end
+
+  class Filter
+    include Arg::DSL
+
+    def initialize: (?action) -> void
+    def self.open: (?action) { (Filter) -> untyped } -> untyped
+                 | (?action) -> Filter
+    def close: () -> nil
+    def closed?: () -> bool
+    def reset: (?action?) -> self
+    def merge!: (Filter) -> self
+    def add_arch: (arch) -> self
+    def remove_arch: (arch) -> self
+    def arch?: (arch) -> bool
+    def archs: () -> Array[Symbol]
+    def add_rule: (action, syscall, *ArgCmp) -> self
+    def add_rule_exact: (action, syscall, *ArgCmp) -> self
+    def allow: (syscall, *(syscall | ArgCmp)) -> self
+    def deny: (syscall, *ArgCmp, ?errno: errno) -> self
+    def kill: (syscall, *ArgCmp) -> self
+    def log: (syscall, *ArgCmp) -> self
+    def notify: (syscall, *ArgCmp) -> self
+    def trap: (syscall, *ArgCmp) -> self
+    def trace: (syscall, Integer, *ArgCmp) -> self
+    def priority: (syscall, Integer) -> self
+    def []: (Symbol | Integer) -> Integer
+    def []=: (Symbol | Integer, Integer) -> Integer
+    def default_action: () -> Integer
+    def bad_arch_action: () -> Integer
+    def bad_arch_action=: (action) -> action
+    def no_new_privs?: () -> bool
+    def no_new_privs=: (bool) -> bool
+    def tsync?: () -> bool
+    def tsync=: (bool) -> bool
+    def tskip?: () -> bool
+    def tskip=: (bool) -> bool
+    def log?: () -> bool
+    def log=: (bool) -> bool
+    def ssb?: () -> bool
+    def ssb=: (bool) -> bool
+    def raw_rc?: () -> bool
+    def raw_rc=: (bool) -> bool
+    def wait_killable?: () -> bool
+    def wait_killable=: (bool) -> bool
+    def optimize: () -> Integer
+    def optimize=: (Integer) -> Integer
+    def export_pfc: (IO) -> nil
+    def export_bpf: (IO) -> nil
+    def to_pfc: () -> String
+    def to_bpf: () -> String
+    def precompute: () -> self
+    def load!: () -> nil
+    def loaded?: () -> bool
+    def transaction: () { () -> untyped } -> untyped
+    def notifier: () -> Notifier
+    def arch: (*arch) -> self
+    def no_new_privs: (bool) -> self
+    def tsync: (bool) -> self
+  end
+
+  class Notifier
+    include Enumerable[Notification]
+    def initialize: (Filter, Integer) -> void
+    def receive: (?timeout: Numeric?) -> Notification?
+    def each: () { (Notification) -> untyped } -> self
+            | () -> Enumerator[Notification, self]
+    def respond: (id: Integer, ?val: Integer, ?error: Integer, ?flags: Integer) -> nil
+    def id_valid?: (Integer) -> bool
+    def add_fd: (id: Integer, source_fd: Integer, ?flags: Integer, ?newfd: Integer, ?newfd_flags: Integer) -> Integer
+    def close: () -> nil
+    def closed?: () -> bool
+  end
+
+  class Notification
+    attr_reader id: Integer
+    attr_reader pid: Integer
+    attr_reader flags: Integer
+    attr_reader syscall: Integer
+    attr_reader arch: Integer
+    attr_reader instruction_pointer: Integer
+    attr_reader args: Array[Integer]
+    def initialize: (Notifier, Hash[Symbol, untyped]) -> void
+    def valid?: () -> bool
+    def respond: (?val: Integer, ?error: Integer, ?flags: Integer) -> nil
+    def allow: (?Integer) -> nil
+    def deny: (errno) -> nil
+    def continue!: () -> nil
+    def add_fd: (IO, ?flags: Integer, ?newfd: Integer, ?newfd_flags: Integer) -> Integer
+  end
+end

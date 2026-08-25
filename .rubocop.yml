@@ -26,6 +26,10 @@ Metrics/BlockLength:
     - "spec/**/*"
     - "*.gemspec"
 
+Metrics/AbcSize:
+  Exclude:
+    - "spec/support/**/*"
+
 Naming/MethodParameterName:
   AllowedNames:
     - fd

@@ -21,4 +21,14 @@ end
 require "rubocop/rake_task"
 RuboCop::RakeTask.new
 
+desc "Validate RBS signatures"
+task :rbs do
+  sh "bundle exec rbs validate"
+end
+
+desc "Report API documentation coverage"
+task :yard do
+  sh "bundle exec yard stats --list-undoc"
+end
+
 task default: %i[compile spec rubocop]

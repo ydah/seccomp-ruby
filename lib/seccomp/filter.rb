@@ -3,18 +3,28 @@
 require "monitor"
 
 module Seccomp
+  # Mutable seccomp filter with automatic native-resource management.
   class Filter
     include MonitorMixin
     include Attributes
     include Arg::DSL
     include DSL
 
+    # @param default_action [Symbol, Integer] default filter action
+    # @return [void]
+    # @raise [Error] if native initialization fails
+    # @example `Filter.new(:allow)`
     def initialize(default_action = :kill_process)
       super()
       @default_action = Action.resolve(default_action)
       @context = LowLevel.init(@default_action)
     end
 
+    # @param default_action [Symbol, Integer] default action
+    # @yield [Filter] filter closed after the block
+    # @return [Object, Filter] block result, or a filter without a block
+    # @raise [Error] if initialization fails
+    # @example `Filter.open(:allow) { |filter| filter.allow(:read) }`
     def self.open(default_action = :kill_process)
       filter = new(default_action)
       return filter unless block_given?
@@ -26,14 +36,22 @@ module Seccomp
       end
     end
 
+    # @return [nil]
+    # @example `filter.close`
     def close
       synchronize { LowLevel.release(@context) }
     end
 
+    # @return [Boolean] whether native resources were released
+    # @example `filter.closed?`
     def closed?
       synchronize { LowLevel.closed?(@context) }
     end
 
+    # @param default_action [Symbol, Integer, nil] replacement action
+    # @return [Filter] receiver
+    # @raise [Error] if reset fails
+    # @example `filter.reset(:allow)`
     def reset(default_action = nil)
       synchronize do
         action = default_action ? Action.resolve(default_action) : @default_action
@@ -43,6 +61,10 @@ module Seccomp
       self
     end
 
+    # @param other [Filter] source consumed on success
+    # @return [Filter] receiver
+    # @raise [Error] if filters are incompatible
+    # @example `destination.merge!(source)`
     def merge!(other)
       raise ArgumentError, "cannot merge a filter into itself" if equal?(other)
 
@@ -55,14 +77,26 @@ module Seccomp
       self
     end
 
+    # @param arch [Symbol, String, Integer] architecture
+    # @return [Filter] receiver
+    # @raise [Error] if it cannot be added
+    # @example `filter.add_arch(:x86)`
     def add_arch(arch)
       change_arch(:arch_add, arch)
     end
 
+    # @param arch [Symbol, String, Integer] architecture
+    # @return [Filter] receiver
+    # @raise [Error] if it cannot be removed
+    # @example `filter.remove_arch(:x86)`
     def remove_arch(arch)
       change_arch(:arch_remove, arch)
     end
 
+    # @param arch [Symbol, String, Integer] architecture
+    # @return [Boolean] whether present
+    # @raise [Error] if the query fails
+    # @example `filter.arch?(:x86_64)`
     def arch?(arch)
       synchronize do
         result = LowLevel.arch_exist(@context, Arch.resolve(arch))
@@ -73,18 +107,38 @@ module Seccomp
       end
     end
 
+    # @return [Array<Symbol>] configured architectures
+    # @raise [Error] if a query fails
+    # @example `filter.archs`
     def archs
       Arch.all.keys.select { |arch| arch != :native && arch?(arch) }
     end
 
+    # @param action [Symbol, Integer, Array] rule action
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param comparisons [Array<ArgCmp>] argument comparisons
+    # @return [Filter] receiver
+    # @raise [Error] if the rule is invalid
+    # @example `filter.add_rule(:allow, :write, filter.arg(0).eq(1))`
     def add_rule(action, syscall, *comparisons)
       add_rule_with(:rule_add_array, action, syscall, comparisons)
     end
 
+    # @param action [Symbol, Integer, Array] rule action
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param comparisons [Array<ArgCmp>] argument comparisons
+    # @return [Filter] receiver
+    # @raise [Error] if an exact rule cannot be represented
+    # @example `filter.add_rule_exact(:allow, :write)`
     def add_rule_exact(action, syscall, *comparisons)
       add_rule_with(:rule_add_exact_array, action, syscall, comparisons)
     end
 
+    # @param syscall [Symbol, String, Integer] first syscall
+    # @param arguments [Array] additional syscalls followed by comparisons
+    # @return [Filter] receiver
+    # @raise [Error] if a rule is invalid
+    # @example `filter.allow(:read, :write)`
     def allow(syscall, *arguments)
       comparisons = arguments.drop_while { |argument| !argument.is_a?(ArgCmp) }
       syscalls = [syscall, *arguments.take(arguments.length - comparisons.length)]
@@ -94,30 +148,67 @@ module Seccomp
       self
     end
 
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param comparisons [Array<ArgCmp>] argument comparisons
+    # @param errno [Integer, SystemCallError, Class] denial errno
+    # @return [Filter] receiver
+    # @raise [Error] if the rule is invalid
+    # @example `filter.deny(:ptrace, errno: Errno::EPERM)`
     def deny(syscall, *comparisons, errno: Errno::EPERM)
       add_rule(Action.errno(errno), syscall, *comparisons)
     end
 
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param comparisons [Array<ArgCmp>] argument comparisons
+    # @return [Filter] receiver
+    # @raise [Error] if the rule is invalid
+    # @example `filter.kill(:ptrace)`
     def kill(syscall, *comparisons)
       add_rule(:kill_process, syscall, *comparisons)
     end
 
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param comparisons [Array<ArgCmp>] argument comparisons
+    # @return [Filter] receiver
+    # @raise [Error] if the rule is invalid
+    # @example `filter.log(:socket)`
     def log(syscall, *comparisons)
       add_rule(:log, syscall, *comparisons)
     end
 
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param comparisons [Array<ArgCmp>] argument comparisons
+    # @return [Filter] receiver
+    # @raise [Error] if notifications are unsupported
+    # @example `filter.notify(:openat)`
     def notify(syscall, *comparisons)
       add_rule(:notify, syscall, *comparisons)
     end
 
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param comparisons [Array<ArgCmp>] argument comparisons
+    # @return [Filter] receiver
+    # @raise [Error] if the rule is invalid
+    # @example `filter.trap(:ptrace)`
     def trap(syscall, *comparisons)
       add_rule(:trap, syscall, *comparisons)
     end
 
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param value [Integer] trace payload
+    # @param comparisons [Array<ArgCmp>] argument comparisons
+    # @return [Filter] receiver
+    # @raise [Error] if the rule is invalid
+    # @example `filter.trace(:ptrace, 42)`
     def trace(syscall, value, *comparisons)
       add_rule(Action.trace(value), syscall, *comparisons)
     end
 
+    # @param syscall [Symbol, String, Integer] syscall
+    # @param value [Integer] priority from 0 through 255
+    # @return [Filter] receiver
+    # @raise [Error] if rejected
+    # @example `filter.priority(:write, 100)`
     def priority(syscall, value)
       synchronize do
         Error.check!(LowLevel.syscall_priority(@context, Syscall.number(syscall), value),
@@ -126,18 +217,32 @@ module Seccomp
       self
     end
 
+    # @param io [IO] writable IO
+    # @return [nil]
+    # @raise [Error] if export fails
+    # @example `filter.export_pfc($stdout)`
     def export_pfc(io)
       export_to(:export_pfc, io)
     end
 
+    # @param io [IO] writable binary IO
+    # @return [nil]
+    # @raise [Error] if export fails
+    # @example `filter.export_bpf(file)`
     def export_bpf(io)
       export_to(:export_bpf, io)
     end
 
+    # @return [String] pseudo filter code
+    # @raise [Error] if export fails
+    # @example `puts filter.to_pfc`
     def to_pfc
       export_string(:export_pfc)
     end
 
+    # @return [String] binary BPF program
+    # @raise [Error] if export fails
+    # @example `filter.to_bpf.bytesize`
     def to_bpf
       if Seccomp.supports?(:bpf_mem)
         synchronize do
@@ -150,6 +255,9 @@ module Seccomp
       end
     end
 
+    # @return [Filter] receiver
+    # @raise [NotSupportedError] when unavailable
+    # @example `filter.precompute`
     def precompute
       raise NotSupportedError, "precompute unavailable" unless Seccomp.supports?(:precompute)
 
@@ -159,6 +267,9 @@ module Seccomp
       self
     end
 
+    # @return [nil]
+    # @raise [Error] if the irreversible load fails
+    # @example `fork { filter.load!; Process.exit!(0) }`
     def load!
       synchronize do
         Error.check!(LowLevel.load(@context), call: "seccomp_load")
@@ -166,10 +277,16 @@ module Seccomp
       nil
     end
 
+    # @return [Boolean] whether load succeeded at least once
+    # @example `filter.loaded?`
     def loaded?
       synchronize { LowLevel.loaded?(@context) }
     end
 
+    # @yield transactional filter changes
+    # @return [Object] block result
+    # @raise [NotSupportedError] when unavailable
+    # @example `filter.transaction { filter.allow(:read) }`
     def transaction
       raise ArgumentError, "nested transactions are not allowed" if @in_transaction
       raise NotSupportedError, "transactions unavailable" unless Seccomp.supports?(:transaction)
@@ -187,6 +304,9 @@ module Seccomp
       end
     end
 
+    # @return [Notifier] notification listener
+    # @raise [NotificationError] before loading or without a listener
+    # @example `notifier = filter.notifier`
     def notifier
       synchronize do
         raise NotificationError, "filter has not been loaded" unless loaded?

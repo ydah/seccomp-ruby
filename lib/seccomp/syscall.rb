@@ -1,9 +1,16 @@
 # frozen_string_literal: true
 
 module Seccomp
+  # Syscall name and number resolution.
   module Syscall
     module_function
 
+    # @param value [Symbol, String, Integer] syscall
+    # @param arch [Symbol, String, Integer, nil] target architecture
+    # @param rewrite [Boolean] rewrite multiplexed syscalls
+    # @return [Integer] syscall number
+    # @raise [UnknownSyscallError] for an unknown name
+    # @example `Syscall.number(:write, arch: :x86_64)`
     def number(value, arch: nil, rewrite: false)
       return value if value.is_a?(Integer)
 
@@ -23,6 +30,10 @@ module Seccomp
       raise UnknownSyscallError, "unknown syscall: #{value.inspect}"
     end
 
+    # @param number [Integer] syscall number
+    # @param arch [Symbol, String, Integer] target architecture
+    # @return [String, nil] syscall name
+    # @example `Syscall.name(1, arch: :x86_64)`
     def name(number, arch: Arch.native)
       LowLevel.syscall_resolve_num_arch(Arch.resolve(arch), Integer(number))
     end

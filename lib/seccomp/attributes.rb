@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 
 module Seccomp
+  # Named accessors for libseccomp filter attributes.
   module Attributes
+    # Symbol-to-C-attribute lookup.
+    # @api private
     ATTRIBUTE_NAMES = {
       default_action: FilterAttr::ACT_DEFAULT,
       bad_arch_action: FilterAttr::ACT_BADARCH,
@@ -15,8 +18,14 @@ module Seccomp
       wait_killable: FilterAttr.const_defined?(:CTL_WAITKILL) ? FilterAttr::CTL_WAITKILL : nil
     }.compact.freeze
 
+    # Attributes exposed as predicate accessors.
+    # @api private
     BOOLEAN_ATTRIBUTES = %i[no_new_privs tsync tskip log ssb raw_rc wait_killable].freeze
 
+    # @param attribute [Symbol, Integer] attribute name or enum value
+    # @return [Integer] raw attribute value
+    # @raise [Error] if the attribute cannot be read
+    # @example `filter[:optimize]`
     def [](attribute)
       synchronize do
         rc, value = LowLevel.attr_get(@context, resolve_attribute(attribute))
@@ -25,6 +34,11 @@ module Seccomp
       end
     end
 
+    # @param attribute [Symbol, Integer] attribute name or enum value
+    # @param value [Integer] raw attribute value
+    # @return [Integer] assigned value
+    # @raise [Error] if the attribute cannot be set
+    # @example `filter[:optimize] = 2`
     def []=(attribute, value)
       synchronize do
         Error.check!(LowLevel.attr_set(@context, resolve_attribute(attribute), value),
@@ -33,14 +47,22 @@ module Seccomp
       value
     end
 
+    # @return [Integer] default action
+    # @example `filter.default_action`
     def default_action
       self[:default_action]
     end
 
+    # @return [Integer] action for unsupported architectures
+    # @example `filter.bad_arch_action`
     def bad_arch_action
       self[:bad_arch_action]
     end
 
+    # @param value [Symbol, Integer] action
+    # @return [Integer] assigned action
+    # @raise [Error] if rejected
+    # @example `filter.bad_arch_action = :kill_process`
     def bad_arch_action=(value)
       self[:bad_arch_action] = Action.resolve(value)
     end
@@ -50,10 +72,16 @@ module Seccomp
       define_method("#{name}=") { |value| self[name] = value ? 1 : 0 }
     end
 
+    # @return [Integer] optimization level
+    # @example `filter.optimize`
     def optimize
       self[:optimize]
     end
 
+    # @param value [Integer] optimization level
+    # @return [Integer] assigned level
+    # @raise [Error] if rejected
+    # @example `filter.optimize = 2`
     def optimize=(value)
       self[:optimize] = value
     end

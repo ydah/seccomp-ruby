@@ -1,39 +1,110 @@
-# Seccomp
+# seccomp-ruby
 
-TODO: Delete this and the text below, and describe your gem
+Native CRuby bindings for [libseccomp](https://github.com/seccomp/libseccomp). The gem exposes
+the C API through `Seccomp::LowLevel` and a Ruby-friendly filter, argument DSL, transaction, and
+user-notification API.
 
-Welcome to your new gem! In this directory, you'll find the files you need to be able to package up your Ruby library into a gem. Put your Ruby code in the file `lib/seccomp`. To experiment with that code, run `bin/console` for an interactive prompt.
+> [!WARNING]
+> A loaded seccomp filter cannot be removed or relaxed before the process exits. Ruby itself uses
+> many system calls; an incomplete allowlist can crash the VM immediately. Always validate a filter
+> in a forked child process before using it in production.
 
-## Installation
+## Requirements
 
-TODO: Replace `UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG` with your gem name right after releasing it to RubyGems.org. Please do not do it earlier due to security reasons. Alternatively, replace this section with instructions to install your gem from git if you don't plan to release to RubyGems.org.
+- Linux and CRuby 3.1 or newer
+- libseccomp 2.5 or newer and its development headers
+- A C compiler
 
-Install the gem and add to the application's Gemfile by executing:
+On Debian or Ubuntu:
 
-```bash
-bundle add UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG
+```sh
+sudo apt-get install libseccomp-dev build-essential
+bundle install
+bundle exec rake compile
 ```
 
-If bundler is not being used to manage dependencies, install the gem by executing:
+The gem name is currently `seccomp-ruby`:
 
-```bash
-gem install UPDATE_WITH_YOUR_GEM_NAME_IMMEDIATELY_AFTER_RELEASE_TO_RUBYGEMS_ORG
+```ruby
+gem "seccomp-ruby"
 ```
 
-## Usage
+## Quick start
 
-TODO: Write usage instructions here
+Construct and inspect filters in the parent process, but load them only after `fork`:
+
+```ruby
+require "libseccomp"
+
+filter = Seccomp.filter(default: :kill_process) do
+  no_new_privs true
+  deny :ptrace, errno: Errno::EPERM
+  allow :read, :write, :exit, :exit_group, :rt_sigreturn
+end
+
+puts filter.to_pfc
+pid = fork do
+  filter.load!
+  # Run sandboxed work here.
+  Process.exit!(0)
+end
+Process.waitpid(pid)
+filter.close
+```
+
+Argument comparisons use explicit keywords for masked equality:
+
+```ruby
+filter.allow(:openat, filter.arg(2).masked_eq(mask: 0o3, value: 0))
+filter.deny(:close, filter.arg(0).eq(2), errno: Errno::EBADF)
+```
+
+Use `Seccomp.supports?` before calling APIs introduced after libseccomp 2.5:
+
+```ruby
+filter.transaction { filter.allow(:read) } if Seccomp.supports?(:transaction)
+filter.precompute if Seccomp.supports?(:precompute)
+```
+
+## User notifications
+
+`Seccomp::Notifier#receive` integrates with Ruby IO waiting and accepts a timeout. Notification
+errors use normal positive errno values at the Ruby boundary:
+
+```ruby
+notification.deny(Errno::EPERM) # converted to the kernel's negative errno convention
+notification.continue!
+```
+
+> [!CAUTION]
+> Notification arguments may contain pointers into another process. If you read through
+> `/proc/<pid>/mem`, call `notification.valid?` again after reading and before responding. This
+> reduces, but cannot eliminate, time-of-check/time-of-use races. `continue!` must only be used when
+> the target syscall is safe to execute with its current arguments.
+
+## Thread and architecture notes
+
+- `tsync` applies a filter to every thread. Ruby VM threads require syscalls such as `futex`,
+  `rt_sigprocmask`, and `membarrier`; blocking them may terminate or deadlock the VM.
+- `width: 32` masks comparison values to 32 bits. On 32-bit ABIs, upper halves of 64-bit syscall
+  arguments may not be meaningful.
+- x32 and x86_64 are distinct architecture tokens.
+- `Seccomp.api_level=` changes process-global libseccomp state and should be used once at startup.
 
 ## Development
 
-After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake spec` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.
+```sh
+bundle exec rake compile
+bundle exec rake spec:unit
+bundle exec rake spec:live # all load! calls are fork-isolated
+bundle exec rubocop
+bundle exec rbs validate
+bundle exec yard stats --list-undoc
+```
 
-To install this gem onto your local machine, run `bundle exec rake install`. To release a new version, update the version number in `version.rb`, and then run `bundle exec rake release`, which will create a git tag for the version, push git commits and the created tag, and push the `.gem` file to [rubygems.org](https://rubygems.org).
-
-## Contributing
-
-Bug reports and pull requests are welcome on GitHub at https://github.com/[USERNAME]/seccomp.
+The live suite must run on Linux. In a container, use `--security-opt seccomp=unconfined`.
 
 ## License
 
-The gem is available as open source under the terms of the [MIT License](https://opensource.org/licenses/MIT).
+This project retains its existing MIT license. It dynamically links to libseccomp, which is
+licensed under LGPL-2.1.
