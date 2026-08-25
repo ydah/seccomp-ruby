@@ -1,8 +1,24 @@
 # frozen_string_literal: true
 
 require "bundler/gem_tasks"
+require "rake/extensiontask"
 require "rspec/core/rake_task"
 
-RSpec::Core::RakeTask.new(:spec)
+Rake::ExtensionTask.new("seccomp_ext")
 
-task default: :spec
+RSpec::Core::RakeTask.new(:spec) do |task|
+  task.rspec_opts = ["--tag", "~live"]
+end
+
+RSpec::Core::RakeTask.new("spec:unit") do |task|
+  task.pattern = "spec/unit/**/*_spec.rb"
+end
+
+RSpec::Core::RakeTask.new("spec:live") do |task|
+  task.pattern = "spec/live/**/*_spec.rb"
+end
+
+require "rubocop/rake_task"
+RuboCop::RakeTask.new
+
+task default: %i[compile spec rubocop]

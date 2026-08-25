@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+RSpec.describe Seccomp::Action do
+  it "resolves named and parameterized actions" do
+    expect(described_class.resolve(:allow)).to eq(described_class::ALLOW)
+    expect(described_class.resolve([:errno, Errno::EPERM])).to eq(described_class.errno(1))
+    expect(described_class.describe(described_class.errno(1))).to eq("SCMP_ACT_ERRNO(1)")
+  end
+
+  it "validates action data" do
+    expect { described_class.trace(65_536) }.to raise_error(ArgumentError)
+    expect { described_class.resolve(:missing) }.to raise_error(ArgumentError)
+  end
+end

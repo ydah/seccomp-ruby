@@ -1,0 +1,187 @@
+#include "seccomp_ext.h"
+#include <errno.h>
+
+static void
+seccomp_filter_free(void *pointer)
+{
+    seccomp_filter_t *filter = pointer;
+
+    if (filter->ctx != NULL) {
+        seccomp_release(filter->ctx);
+        filter->ctx = NULL;
+    }
+    xfree(filter);
+}
+
+static size_t
+seccomp_filter_memsize(const void *pointer)
+{
+    return pointer == NULL ? 0 : sizeof(seccomp_filter_t);
+}
+
+const rb_data_type_t seccomp_filter_type = {
+    .wrap_struct_name = "Seccomp::LowLevel::Context",
+    .function = {
+        .dmark = NULL,
+        .dfree = seccomp_filter_free,
+        .dsize = seccomp_filter_memsize,
+    },
+    .flags = RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED,
+};
+
+seccomp_filter_t *
+seccomp_ext_filter_check(VALUE object)
+{
+    seccomp_filter_t *filter;
+
+    TypedData_Get_Struct(object, seccomp_filter_t, &seccomp_filter_type, filter);
+    if (filter->ctx == NULL)
+        rb_raise(eSeccompClosedFilterError, "filter is closed");
+    return filter;
+}
+
+static VALUE
+seccomp_ext_filter_init(VALUE self, VALUE action)
+{
+    seccomp_filter_t *filter;
+    VALUE object;
+
+    (void)self;
+    object = TypedData_Make_Struct(cSeccompContext, seccomp_filter_t,
+                                   &seccomp_filter_type, filter);
+    filter->ctx = seccomp_init(seccomp_ext_num_to_uint32(action, "action"));
+    filter->loaded = 0;
+    filter->notify_fd = -1;
+    filter->in_transaction = 0;
+    if (filter->ctx == NULL)
+        rb_raise(rb_path2class("Seccomp::OutOfMemoryError"), "seccomp_init failed");
+    return object;
+}
+
+static VALUE
+seccomp_ext_filter_release(VALUE self, VALUE object)
+{
+    seccomp_filter_t *filter;
+
+    (void)self;
+    TypedData_Get_Struct(object, seccomp_filter_t, &seccomp_filter_type, filter);
+    if (filter->ctx != NULL) {
+        seccomp_release(filter->ctx);
+        filter->ctx = NULL;
+    }
+    return Qnil;
+}
+
+static VALUE
+seccomp_ext_filter_closed(VALUE self, VALUE object)
+{
+    seccomp_filter_t *filter;
+
+    (void)self;
+    TypedData_Get_Struct(object, seccomp_filter_t, &seccomp_filter_type, filter);
+    return filter->ctx == NULL ? Qtrue : Qfalse;
+}
+
+static VALUE
+seccomp_ext_filter_reset(VALUE self, VALUE object, VALUE action)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    int rc;
+
+    (void)self;
+    rc = seccomp_reset(filter->ctx, seccomp_ext_num_to_uint32(action, "action"));
+    if (rc == 0) {
+        filter->loaded = 0;
+        filter->notify_fd = -1;
+        filter->in_transaction = 0;
+    }
+    return INT2NUM(rc);
+}
+
+static VALUE
+seccomp_ext_filter_merge(VALUE self, VALUE destination, VALUE source)
+{
+    seccomp_filter_t *dst = seccomp_ext_filter_check(destination);
+    seccomp_filter_t *src = seccomp_ext_filter_check(source);
+    int rc;
+
+    (void)self;
+    if (dst == src)
+        return INT2NUM(-EINVAL);
+    rc = seccomp_merge(dst->ctx, src->ctx);
+    if (rc == 0)
+        src->ctx = NULL;
+    return INT2NUM(rc);
+}
+
+static VALUE
+seccomp_ext_filter_attr_get(VALUE self, VALUE object, VALUE attribute)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    uint32_t value = 0;
+    int rc;
+
+    (void)self;
+    rc = seccomp_attr_get(filter->ctx,
+                          (enum scmp_filter_attr)seccomp_ext_num_to_uint32(attribute, "attribute"),
+                          &value);
+    return rb_ary_new_from_args(2, INT2NUM(rc), seccomp_ext_uint32(value));
+}
+
+static VALUE
+seccomp_ext_filter_attr_set(VALUE self, VALUE object, VALUE attribute, VALUE value)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    int rc;
+
+    (void)self;
+    rc = seccomp_attr_set(filter->ctx,
+                          (enum scmp_filter_attr)seccomp_ext_num_to_uint32(attribute, "attribute"),
+                          seccomp_ext_num_to_uint32(value, "value"));
+    return INT2NUM(rc);
+}
+
+static VALUE
+seccomp_ext_filter_arch_add(VALUE self, VALUE object, VALUE arch)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+    (void)self;
+    return INT2NUM(seccomp_arch_add(filter->ctx, seccomp_ext_num_to_uint32(arch, "arch")));
+}
+
+static VALUE
+seccomp_ext_filter_arch_remove(VALUE self, VALUE object, VALUE arch)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+    (void)self;
+    return INT2NUM(seccomp_arch_remove(filter->ctx, seccomp_ext_num_to_uint32(arch, "arch")));
+}
+
+static VALUE
+seccomp_ext_filter_arch_exist(VALUE self, VALUE object, VALUE arch)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+    (void)self;
+    return INT2NUM(seccomp_arch_exist(filter->ctx, seccomp_ext_num_to_uint32(arch, "arch")));
+}
+
+void
+seccomp_ext_init_filter(void)
+{
+    cSeccompContext = rb_define_class_under(mSeccompLowLevel, "Context", rb_cObject);
+    rb_undef_alloc_func(cSeccompContext);
+
+    rb_define_singleton_method(mSeccompLowLevel, "init", seccomp_ext_filter_init, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "release", seccomp_ext_filter_release, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "closed?", seccomp_ext_filter_closed, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "reset", seccomp_ext_filter_reset, 2);
+    rb_define_singleton_method(mSeccompLowLevel, "merge", seccomp_ext_filter_merge, 2);
+    rb_define_singleton_method(mSeccompLowLevel, "attr_get", seccomp_ext_filter_attr_get, 2);
+    rb_define_singleton_method(mSeccompLowLevel, "attr_set", seccomp_ext_filter_attr_set, 3);
+    rb_define_singleton_method(mSeccompLowLevel, "arch_add", seccomp_ext_filter_arch_add, 2);
+    rb_define_singleton_method(mSeccompLowLevel, "arch_remove", seccomp_ext_filter_arch_remove, 2);
+    rb_define_singleton_method(mSeccompLowLevel, "arch_exist", seccomp_ext_filter_arch_exist, 2);
+}
