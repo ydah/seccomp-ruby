@@ -17,7 +17,10 @@ RSpec.describe Seccomp::ArgCmp do
 
   it "rejects invalid arguments and data" do
     expect { arg(6) }.to raise_error(ArgumentError)
+    expect { arg(1.5) }.to raise_error(ArgumentError)
     expect { arg(0).eq(-1) }.to raise_error(ArgumentError)
+    expect { arg(0).eq(1.5) }.to raise_error(ArgumentError)
+    expect { Seccomp::ArgCmp.new(arg: 0, op: nil, datum_a: 1) }.to raise_error(ArgumentError)
     expect { arg(0).masked_eq(1, 2) }.to raise_error(ArgumentError)
   end
 end

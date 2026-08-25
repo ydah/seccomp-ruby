@@ -22,6 +22,7 @@ module Seccomp
     # @raise [NotificationCanceledError] if the target exits
     # @example `notifier.receive(timeout: 1)`
     def receive(timeout: nil)
+      ensure_open!
       return nil unless @io.wait_readable(timeout)
 
       result, data = LowLevel.notify_receive(@fd)
@@ -55,6 +56,7 @@ module Seccomp
     # @raise [Error] if responding fails
     # @example `notifier.respond(id: id, val: 0)`
     def respond(id:, val: 0, error: 0, flags: 0)
+      ensure_open!
       Error.check!(LowLevel.notify_respond(@fd, id, val, error, flags),
                    call: "seccomp_notify_respond")
       nil
@@ -65,6 +67,7 @@ module Seccomp
     # @raise [Error] if validation fails
     # @example `notifier.id_valid?(id)`
     def id_valid?(id)
+      ensure_open!
       result = LowLevel.notify_id_valid(@fd, id)
       return true if result.zero?
       return false if [-Errno::ENOENT::Errno, -Errno::EINVAL::Errno].include?(result)
@@ -81,6 +84,7 @@ module Seccomp
     # @raise [NotSupportedError] when unavailable
     # @example `notifier.add_fd(id: id, source_fd: file.fileno)`
     def add_fd(id:, source_fd:, flags: 0, newfd: 0, newfd_flags: 0)
+      ensure_open!
       result = LowLevel.notify_addfd(@fd, id, flags, source_fd, newfd, newfd_flags)
       Error.check!(result, call: "seccomp_notify_addfd")
     end
@@ -95,6 +99,12 @@ module Seccomp
     # @example `notifier.closed?`
     def closed?
       @filter.closed?
+    end
+
+    private
+
+    def ensure_open!
+      raise ClosedFilterError, "notification filter is closed" if closed?
     end
   end
 end

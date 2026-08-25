@@ -110,6 +110,83 @@ RSpec.describe "user notifications", :live do
     expect(after_close).to eq(:closed)
   end
 
+  it "does not lend the process-global listener to another filter" do
+    payload, status = in_sandbox do
+      owner = Seccomp::Filter.new(:allow)
+      owner.notify(:getppid)
+      owner.load!
+      notifier = owner.notifier
+
+      plain = Seccomp::Filter.new(:allow)
+      plain.load!
+      no_listener = begin
+        plain.notifier
+        false
+      rescue Seccomp::NotificationError
+        true
+      ensure
+        plain.close
+      end
+
+      competing = Seccomp::Filter.new(:allow)
+      competing.notify(:getppid)
+      competing_rejected = begin
+        competing.load!
+        false
+      rescue Seccomp::NotificationError
+        true
+      ensure
+        competing.close
+      end
+
+      supervisor = Thread.new do
+        notification = notifier.receive(timeout: 2)
+        notification.allow(321)
+      end
+      result = [no_listener, competing_rejected, getppid.call, supervisor.value]
+      owner.close
+      result
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, [true, true, 321, nil]])
+  end
+
+  it "serializes competing notification loads" do
+    payload, status = in_sandbox do
+      filters = Array.new(2) do
+        Seccomp::Filter.new(:allow).tap { |filter| filter.notify(:getppid) }
+      end
+      ready = Queue.new
+      start = Queue.new
+      loaded = Queue.new
+      finish = Queue.new
+      threads = filters.map do |filter|
+        Thread.new do
+          ready << true
+          start.pop
+          begin
+            filter.load!
+            loaded << :loaded
+            finish.pop
+          rescue Seccomp::NotificationError
+            loaded << :rejected
+          end
+        end
+      end
+      2.times { ready.pop }
+      2.times { start << true }
+      outcomes = 2.times.map { loaded.pop }.sort
+      finish << true
+      threads.each(&:join)
+      filters.each(&:close)
+      outcomes
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, %i[loaded rejected]])
+  end
+
   it "normalizes errno signs when denying" do
     payload, status = in_sandbox do
       result, = with_notification { |notification| notification.deny(Errno::EPERM) }

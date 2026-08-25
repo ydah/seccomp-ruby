@@ -84,7 +84,8 @@ notification.continue!
 > the target syscall is safe to execute with its current arguments.
 
 libseccomp keeps one notification listener in process-global state. Closing its `Notifier` or
-owning `Filter` closes and resets that listener; use one notification supervisor per process.
+owning `Filter` closes and resets that listener. A second notification filter is rejected while
+the listener is active; use one notification supervisor per process.
 
 ## Thread and architecture notes
 

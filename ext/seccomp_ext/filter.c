@@ -373,22 +373,19 @@ seccomp_ext_filter_export_bpf_mem(VALUE self, VALUE object)
 #ifdef HAVE_SECCOMP_EXPORT_BPF_MEM
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
     struct seccomp_bpf_mem_args args = {.ctx = filter->ctx, .buffer = NULL, .length = 0, .rc = 0};
-    void *buffer;
     VALUE result;
 
     (void)self;
     rb_thread_call_without_gvl(seccomp_ext_export_bpf_mem_without_gvl, &args, RUBY_UBF_IO, NULL);
     if (args.rc < 0)
         return rb_ary_new_from_args(2, INT2NUM(args.rc), Qnil);
-    buffer = xmalloc(args.length);
-    args.buffer = buffer;
+    result = rb_str_new(NULL, args.length);
+    args.buffer = RSTRING_PTR(result);
     rb_thread_call_without_gvl(seccomp_ext_export_bpf_mem_without_gvl, &args, RUBY_UBF_IO, NULL);
-    if (args.rc < 0) {
-        xfree(buffer);
+    if (args.rc < 0)
         return rb_ary_new_from_args(2, INT2NUM(args.rc), Qnil);
-    }
-    result = rb_str_new(buffer, args.length);
-    xfree(buffer);
+    rb_str_set_len(result, args.length);
+    RB_GC_GUARD(result);
     return rb_ary_new_from_args(2, INT2NUM(0), result);
 #else
     (void)self;
@@ -421,11 +418,18 @@ seccomp_ext_filter_load(VALUE self, VALUE object)
 {
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
     struct seccomp_load_args args = {.ctx = filter->ctx, .rc = 0};
+    int notify_fd_before;
+    int notify_fd_after;
 
     (void)self;
+    notify_fd_before = seccomp_notify_fd(filter->ctx);
     rb_thread_call_without_gvl(seccomp_ext_load_without_gvl, &args, RUBY_UBF_IO, NULL);
-    if (args.rc == 0)
+    if (args.rc == 0) {
         filter->loaded = 1;
+        notify_fd_after = seccomp_notify_fd(filter->ctx);
+        if (notify_fd_after >= 0 && notify_fd_after != notify_fd_before)
+            filter->notify_fd = notify_fd_after;
+    }
     return INT2NUM(args.rc);
 }
 

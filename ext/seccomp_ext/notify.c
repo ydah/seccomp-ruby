@@ -25,13 +25,9 @@ static VALUE
 seccomp_ext_notify_fd(VALUE self, VALUE object)
 {
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
-    int fd;
 
     (void)self;
-    fd = seccomp_notify_fd(filter->ctx);
-    if (fd >= 0)
-        filter->notify_fd = fd;
-    return INT2NUM(fd);
+    return INT2NUM(seccomp_notify_fd(filter->ctx));
 }
 
 static VALUE

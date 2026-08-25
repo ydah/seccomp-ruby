@@ -10,6 +10,9 @@ module Seccomp
     include Arg::DSL
     include DSL
 
+    NOTIFICATION_MONITOR = Monitor.new
+    private_constant :NOTIFICATION_MONITOR
+
     # @param default_action [Symbol, Integer] default filter action
     # @return [void]
     # @raise [Error] if native initialization fails
@@ -40,7 +43,7 @@ module Seccomp
     # @return [nil]
     # @example `filter.close`
     def close
-      synchronize { LowLevel.release(@context) }
+      NOTIFICATION_MONITOR.synchronize { synchronize { LowLevel.release(@context) } }
     end
 
     # @return [Boolean] whether native resources were released
@@ -275,9 +278,14 @@ module Seccomp
     # @raise [Error] if the irreversible load fails
     # @example `fork { filter.load!; Process.exit!(0) }`
     def load!
-      synchronize do
-        Error.check!(LowLevel.load(@context), call: "seccomp_load")
-        LowLevel.notify_fd(@context) if @notification_rule
+      NOTIFICATION_MONITOR.synchronize do
+        synchronize do
+          if @notification_rule && LowLevel.notify_fd(@context) >= 0
+            raise NotificationError, "a notification listener is already active"
+          end
+
+          Error.check!(LowLevel.load(@context), call: "seccomp_load")
+        end
       end
       nil
     end
@@ -318,15 +326,18 @@ module Seccomp
     # @raise [NotificationError] before loading or without a listener
     # @example `notifier = filter.notifier`
     def notifier
-      synchronize do
-        raise NotificationError, "filter has not been loaded" unless loaded?
+      NOTIFICATION_MONITOR.synchronize do
+        synchronize do
+          raise NotificationError, "filter has not been loaded" unless loaded?
+          raise NotificationError, "filter has no notification action" unless @notification_rule
 
-        fd = LowLevel.notify_fd(@context)
-        if fd.negative?
-          raise NotificationError.new("seccomp_notify_fd failed", errno: -fd,
-                                                                  call: "seccomp_notify_fd")
+          fd = LowLevel.notify_fd(@context)
+          if fd.negative?
+            raise NotificationError.new("seccomp_notify_fd failed", errno: -fd,
+                                                                    call: "seccomp_notify_fd")
+          end
+          Notifier.new(self, fd)
         end
-        Notifier.new(self, fd)
       end
     end
 

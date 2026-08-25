@@ -29,11 +29,14 @@ module Seccomp
     # @raise [ArgumentError] for invalid input
     # @example `ArgCmp.new(arg: 0, op: :eq, datum_a: 2)`
     def initialize(arg:, op:, datum_a:, datum_b: 0, width: 64)
-      raise ArgumentError, "arg must be between 0 and 5" unless (0..5).cover?(arg)
+      unless arg.is_a?(Integer) && (0..5).cover?(arg)
+        raise ArgumentError, "arg must be an Integer between 0 and 5"
+      end
       raise ArgumentError, "width must be 32 or 64" unless [32, 64].include?(width)
 
       @arg = arg
-      @op = OPERATORS.fetch(op.to_sym) { raise ArgumentError, "unknown comparison: #{op.inspect}" }
+      operator = op.to_sym if op.respond_to?(:to_sym)
+      @op = OPERATORS.fetch(operator) { raise ArgumentError, "unknown comparison: #{op.inspect}" }
       @datum_a = datum(datum_a, width)
       @datum_b = datum(datum_b, width)
     end
@@ -47,7 +50,7 @@ module Seccomp
     private
 
     def datum(value, width)
-      value = Integer(value)
+      raise ArgumentError, "datum must be an Integer" unless value.is_a?(Integer)
       raise ArgumentError, "datum must be between 0 and 2**64-1" unless (0..MAX_DATUM).cover?(value)
 
       width == 32 ? value & 0xFFFF_FFFF : value
@@ -63,7 +66,9 @@ module Seccomp
       # @raise [ArgumentError] outside 0..5
       # @example `Reference.new(0)`
       def initialize(index)
-        raise ArgumentError, "arg must be between 0 and 5" unless (0..5).cover?(index)
+        unless index.is_a?(Integer) && (0..5).cover?(index)
+          raise ArgumentError, "arg must be an Integer between 0 and 5"
+        end
 
         @index = index
       end
