@@ -21,6 +21,7 @@ seccomp_filter_t *seccomp_ext_filter_check(VALUE object);
 VALUE seccomp_ext_uint32(uint32_t value);
 uint32_t seccomp_ext_num_to_uint32(VALUE value, const char *name);
 int seccomp_ext_num_to_int(VALUE value, const char *name);
+uint64_t seccomp_ext_num_to_uint64(VALUE value, const char *name);
 
 void seccomp_ext_init_constants(void);
 void seccomp_ext_init_filter(void);

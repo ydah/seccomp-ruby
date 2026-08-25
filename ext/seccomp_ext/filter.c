@@ -1,5 +1,64 @@
 #include "seccomp_ext.h"
 #include <errno.h>
+#include <ruby/thread.h>
+
+struct seccomp_export_args {
+    scmp_filter_ctx ctx;
+    int fd;
+    int rc;
+};
+
+struct seccomp_bpf_mem_args {
+    scmp_filter_ctx ctx;
+    void *buffer;
+    size_t length;
+    int rc;
+};
+
+struct seccomp_precompute_args {
+    scmp_filter_ctx ctx;
+    int rc;
+};
+
+static void *
+seccomp_ext_export_pfc_without_gvl(void *pointer)
+{
+    struct seccomp_export_args *args = pointer;
+
+    args->rc = seccomp_export_pfc(args->ctx, args->fd);
+    return NULL;
+}
+
+static void *
+seccomp_ext_export_bpf_without_gvl(void *pointer)
+{
+    struct seccomp_export_args *args = pointer;
+
+    args->rc = seccomp_export_bpf(args->ctx, args->fd);
+    return NULL;
+}
+
+#ifdef HAVE_SECCOMP_EXPORT_BPF_MEM
+static void *
+seccomp_ext_export_bpf_mem_without_gvl(void *pointer)
+{
+    struct seccomp_bpf_mem_args *args = pointer;
+
+    args->rc = seccomp_export_bpf_mem(args->ctx, args->buffer, &args->length);
+    return NULL;
+}
+#endif
+
+#ifdef HAVE_SECCOMP_PRECOMPUTE
+static void *
+seccomp_ext_precompute_without_gvl(void *pointer)
+{
+    struct seccomp_precompute_args *args = pointer;
+
+    args->rc = seccomp_precompute(args->ctx);
+    return NULL;
+}
+#endif
 
 static void
 seccomp_filter_free(void *pointer)
@@ -168,6 +227,168 @@ seccomp_ext_filter_arch_exist(VALUE self, VALUE object, VALUE arch)
     return INT2NUM(seccomp_arch_exist(filter->ctx, seccomp_ext_num_to_uint32(arch, "arch")));
 }
 
+static void
+seccomp_ext_filter_comparisons(VALUE comparisons, struct scmp_arg_cmp *result,
+                               unsigned int *count)
+{
+    long length;
+    long index;
+
+    Check_Type(comparisons, T_ARRAY);
+    length = RARRAY_LEN(comparisons);
+    if (length > 6)
+        rb_raise(rb_eArgError, "at most 6 argument comparisons are allowed");
+    *count = (unsigned int)length;
+    for (index = 0; index < length; index++) {
+        VALUE item = rb_ary_entry(comparisons, index);
+        uint32_t arg;
+        uint32_t op;
+
+        Check_Type(item, T_ARRAY);
+        if (RARRAY_LEN(item) != 4)
+            rb_raise(rb_eArgError, "comparison must contain arg, op, datum_a, datum_b");
+        arg = seccomp_ext_num_to_uint32(rb_ary_entry(item, 0), "comparison arg");
+        op = seccomp_ext_num_to_uint32(rb_ary_entry(item, 1), "comparison op");
+        if (arg > 5 || op < SCMP_CMP_NE || op > SCMP_CMP_MASKED_EQ)
+            rb_raise(rb_eArgError, "invalid argument comparison");
+        result[index].arg = arg;
+        result[index].op = (enum scmp_compare)op;
+        result[index].datum_a = seccomp_ext_num_to_uint64(rb_ary_entry(item, 2), "datum_a");
+        result[index].datum_b = seccomp_ext_num_to_uint64(rb_ary_entry(item, 3), "datum_b");
+    }
+}
+
+static VALUE
+seccomp_ext_filter_rule_add_common(VALUE object, VALUE action, VALUE syscall,
+                                   VALUE comparisons, int exact)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    struct scmp_arg_cmp args[6];
+    unsigned int count;
+    int rc;
+
+    seccomp_ext_filter_comparisons(comparisons, args, &count);
+    if (exact) {
+        rc = seccomp_rule_add_exact_array(filter->ctx,
+                                          seccomp_ext_num_to_uint32(action, "action"),
+                                          seccomp_ext_num_to_int(syscall, "syscall"), count, args);
+    } else {
+        rc = seccomp_rule_add_array(filter->ctx,
+                                    seccomp_ext_num_to_uint32(action, "action"),
+                                    seccomp_ext_num_to_int(syscall, "syscall"), count, args);
+    }
+    return INT2NUM(rc);
+}
+
+static VALUE
+seccomp_ext_filter_rule_add_array(VALUE self, VALUE object, VALUE action,
+                                  VALUE syscall, VALUE comparisons)
+{
+    (void)self;
+    return seccomp_ext_filter_rule_add_common(object, action, syscall, comparisons, 0);
+}
+
+static VALUE
+seccomp_ext_filter_rule_add_exact_array(VALUE self, VALUE object, VALUE action,
+                                        VALUE syscall, VALUE comparisons)
+{
+    (void)self;
+    return seccomp_ext_filter_rule_add_common(object, action, syscall, comparisons, 1);
+}
+
+static VALUE
+seccomp_ext_filter_priority(VALUE self, VALUE object, VALUE syscall, VALUE priority)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    uint32_t value = seccomp_ext_num_to_uint32(priority, "priority");
+
+    (void)self;
+    if (value > UINT8_MAX)
+        rb_raise(rb_eRangeError, "priority must be between 0 and 255");
+    return INT2NUM(seccomp_syscall_priority(filter->ctx,
+                                            seccomp_ext_num_to_int(syscall, "syscall"),
+                                            (uint8_t)value));
+}
+
+static VALUE
+seccomp_ext_filter_export_pfc(VALUE self, VALUE object, VALUE fd)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    struct seccomp_export_args args = {
+        .ctx = filter->ctx,
+        .fd = seccomp_ext_num_to_int(fd, "fd"),
+        .rc = 0,
+    };
+
+    (void)self;
+    rb_thread_call_without_gvl(seccomp_ext_export_pfc_without_gvl, &args, RUBY_UBF_IO, NULL);
+    return INT2NUM(args.rc);
+}
+
+static VALUE
+seccomp_ext_filter_export_bpf(VALUE self, VALUE object, VALUE fd)
+{
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    struct seccomp_export_args args = {
+        .ctx = filter->ctx,
+        .fd = seccomp_ext_num_to_int(fd, "fd"),
+        .rc = 0,
+    };
+
+    (void)self;
+    rb_thread_call_without_gvl(seccomp_ext_export_bpf_without_gvl, &args, RUBY_UBF_IO, NULL);
+    return INT2NUM(args.rc);
+}
+
+static VALUE
+seccomp_ext_filter_export_bpf_mem(VALUE self, VALUE object)
+{
+#ifdef HAVE_SECCOMP_EXPORT_BPF_MEM
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    struct seccomp_bpf_mem_args args = {.ctx = filter->ctx, .buffer = NULL, .length = 0, .rc = 0};
+    void *buffer;
+    VALUE result;
+
+    (void)self;
+    rb_thread_call_without_gvl(seccomp_ext_export_bpf_mem_without_gvl, &args, RUBY_UBF_IO, NULL);
+    if (args.rc < 0)
+        return rb_ary_new_from_args(2, INT2NUM(args.rc), Qnil);
+    buffer = xmalloc(args.length);
+    args.buffer = buffer;
+    rb_thread_call_without_gvl(seccomp_ext_export_bpf_mem_without_gvl, &args, RUBY_UBF_IO, NULL);
+    if (args.rc < 0) {
+        xfree(buffer);
+        return rb_ary_new_from_args(2, INT2NUM(args.rc), Qnil);
+    }
+    result = rb_str_new(buffer, args.length);
+    xfree(buffer);
+    return rb_ary_new_from_args(2, INT2NUM(0), result);
+#else
+    (void)self;
+    (void)object;
+    rb_raise(rb_path2class("Seccomp::NotSupportedError"),
+             "seccomp_export_bpf_mem is not available in this libseccomp build");
+#endif
+}
+
+static VALUE
+seccomp_ext_filter_precompute(VALUE self, VALUE object)
+{
+#ifdef HAVE_SECCOMP_PRECOMPUTE
+    seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    struct seccomp_precompute_args args = {.ctx = filter->ctx, .rc = 0};
+
+    (void)self;
+    rb_thread_call_without_gvl(seccomp_ext_precompute_without_gvl, &args, RUBY_UBF_IO, NULL);
+    return INT2NUM(args.rc);
+#else
+    (void)self;
+    (void)object;
+    rb_raise(rb_path2class("Seccomp::NotSupportedError"),
+             "seccomp_precompute is not available in this libseccomp build");
+#endif
+}
+
 void
 seccomp_ext_init_filter(void)
 {
@@ -184,4 +405,18 @@ seccomp_ext_init_filter(void)
     rb_define_singleton_method(mSeccompLowLevel, "arch_add", seccomp_ext_filter_arch_add, 2);
     rb_define_singleton_method(mSeccompLowLevel, "arch_remove", seccomp_ext_filter_arch_remove, 2);
     rb_define_singleton_method(mSeccompLowLevel, "arch_exist", seccomp_ext_filter_arch_exist, 2);
+    rb_define_singleton_method(mSeccompLowLevel, "rule_add_array",
+                               seccomp_ext_filter_rule_add_array, 4);
+    rb_define_singleton_method(mSeccompLowLevel, "rule_add_exact_array",
+                               seccomp_ext_filter_rule_add_exact_array, 4);
+    rb_define_singleton_method(mSeccompLowLevel, "syscall_priority",
+                               seccomp_ext_filter_priority, 3);
+    rb_define_singleton_method(mSeccompLowLevel, "export_pfc",
+                               seccomp_ext_filter_export_pfc, 2);
+    rb_define_singleton_method(mSeccompLowLevel, "export_bpf",
+                               seccomp_ext_filter_export_bpf, 2);
+    rb_define_singleton_method(mSeccompLowLevel, "export_bpf_mem",
+                               seccomp_ext_filter_export_bpf_mem, 1);
+    rb_define_singleton_method(mSeccompLowLevel, "precompute",
+                               seccomp_ext_filter_precompute, 1);
 }

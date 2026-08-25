@@ -33,6 +33,16 @@ seccomp_ext_num_to_int(VALUE value, const char *name)
     return (int)number;
 }
 
+uint64_t
+seccomp_ext_num_to_uint64(VALUE value, const char *name)
+{
+    if (!RB_INTEGER_TYPE_P(value))
+        rb_raise(rb_eTypeError, "%s must be an Integer", name);
+    if (RTEST(rb_funcall(value, rb_intern("<"), 1, INT2FIX(0))))
+        rb_raise(rb_eRangeError, "%s must not be negative", name);
+    return NUM2ULL(value);
+}
+
 static VALUE
 seccomp_ext_version(VALUE self)
 {

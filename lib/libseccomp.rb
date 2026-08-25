@@ -6,6 +6,7 @@ require "seccomp_ext"
 require_relative "seccomp/action"
 require_relative "seccomp/arch"
 require_relative "seccomp/syscall"
+require_relative "seccomp/arg"
 require_relative "seccomp/attributes"
 require_relative "seccomp/filter"
 

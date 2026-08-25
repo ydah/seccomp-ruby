@@ -25,3 +25,8 @@ Metrics/BlockLength:
   Exclude:
     - "spec/**/*"
     - "*.gemspec"
+
+Naming/MethodParameterName:
+  AllowedNames:
+    - io
+    - op
