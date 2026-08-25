@@ -12,8 +12,9 @@ required.each { |syscall| filter.allow(syscall) }
 
 pid = fork do
   filter.load!
-  $stdout.write("sandbox active\n")
+  $stdout.syswrite("sandbox active\n")
   Process.exit!(0)
 end
-Process.waitpid(pid)
+_, status = Process.waitpid2(pid)
 filter.close
+abort "sandbox child failed" unless status.success?

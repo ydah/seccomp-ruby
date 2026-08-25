@@ -13,6 +13,7 @@ struct seccomp_bpf_mem_args {
     scmp_filter_ctx ctx;
     void *buffer;
     size_t length;
+    size_t capacity;
     int rc;
 };
 
@@ -61,6 +62,32 @@ seccomp_ext_export_bpf_mem_without_gvl(void *pointer)
 
     args->rc = seccomp_export_bpf_mem(args->ctx, args->buffer, &args->length);
     return NULL;
+}
+
+static VALUE
+seccomp_ext_export_bpf_mem_free(VALUE pointer)
+{
+    struct seccomp_bpf_mem_args *args = (struct seccomp_bpf_mem_args *)pointer;
+
+    xfree(args->buffer);
+    args->buffer = NULL;
+    return Qnil;
+}
+
+static VALUE
+seccomp_ext_export_bpf_mem_call(VALUE pointer)
+{
+    struct seccomp_bpf_mem_args *args = (struct seccomp_bpf_mem_args *)pointer;
+    VALUE result;
+
+    rb_thread_call_without_gvl(seccomp_ext_export_bpf_mem_without_gvl,
+                               args, RUBY_UBF_IO, NULL);
+    if (args->rc < 0)
+        return rb_ary_new_from_args(2, INT2NUM(args->rc), Qnil);
+    if (args->length > args->capacity)
+        return rb_ary_new_from_args(2, INT2NUM(-ERANGE), Qnil);
+    result = rb_str_new(args->buffer, args->length);
+    return rb_ary_new_from_args(2, INT2NUM(0), result);
 }
 #endif
 
@@ -372,21 +399,22 @@ seccomp_ext_filter_export_bpf_mem(VALUE self, VALUE object)
 {
 #ifdef HAVE_SECCOMP_EXPORT_BPF_MEM
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
-    struct seccomp_bpf_mem_args args = {.ctx = filter->ctx, .buffer = NULL, .length = 0, .rc = 0};
-    VALUE result;
+    struct seccomp_bpf_mem_args args = {
+        .ctx = filter->ctx,
+        .buffer = NULL,
+        .length = 0,
+        .capacity = 0,
+        .rc = 0,
+    };
 
     (void)self;
     rb_thread_call_without_gvl(seccomp_ext_export_bpf_mem_without_gvl, &args, RUBY_UBF_IO, NULL);
     if (args.rc < 0)
         return rb_ary_new_from_args(2, INT2NUM(args.rc), Qnil);
-    result = rb_str_new(NULL, args.length);
-    args.buffer = RSTRING_PTR(result);
-    rb_thread_call_without_gvl(seccomp_ext_export_bpf_mem_without_gvl, &args, RUBY_UBF_IO, NULL);
-    if (args.rc < 0)
-        return rb_ary_new_from_args(2, INT2NUM(args.rc), Qnil);
-    rb_str_set_len(result, args.length);
-    RB_GC_GUARD(result);
-    return rb_ary_new_from_args(2, INT2NUM(0), result);
+    args.capacity = args.length;
+    args.buffer = xmalloc(args.capacity);
+    return rb_ensure(seccomp_ext_export_bpf_mem_call, (VALUE)&args,
+                     seccomp_ext_export_bpf_mem_free, (VALUE)&args);
 #else
     (void)self;
     (void)object;

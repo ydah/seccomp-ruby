@@ -187,6 +187,24 @@ RSpec.describe "user notifications", :live do
     expect(Marshal.load(payload)).to eq([:ok, %i[loaded rejected]])
   end
 
+  it "interrupts a blocked low-level receive" do
+    payload, status = in_sandbox do
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.load!
+      fd = filter.notifier.instance_variable_get(:@fd)
+      receiver = Thread.new { Seccomp::LowLevel.notify_receive(fd) }
+      sleep 0.05
+      receiver.kill
+      interrupted = !receiver.join(1).nil?
+      filter.close
+      interrupted
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, true])
+  end
+
   it "normalizes errno signs when denying" do
     payload, status = in_sandbox do
       result, = with_notification { |notification| notification.deny(Errno::EPERM) }

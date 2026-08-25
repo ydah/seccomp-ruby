@@ -33,9 +33,12 @@ module Seccomp
     # @param number [Integer] syscall number
     # @param arch [Symbol, String, Integer] target architecture
     # @return [String, nil] syscall name
+    # @raise [ArgumentError] unless number is an Integer
     # @example `Syscall.name(1, arch: :x86_64)`
     def name(number, arch: Arch.native)
-      LowLevel.syscall_resolve_num_arch(Arch.resolve(arch), Integer(number))
+      raise ArgumentError, "syscall number must be an Integer" unless number.is_a?(Integer)
+
+      LowLevel.syscall_resolve_num_arch(Arch.resolve(arch), number)
     end
   end
 end

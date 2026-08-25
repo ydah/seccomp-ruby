@@ -22,4 +22,5 @@ pid = fork do
   supervisor.join
   Process.exit!(0)
 end
-Process.waitpid(pid)
+_, status = Process.waitpid2(pid)
+abort "sandbox child failed" unless status.success?

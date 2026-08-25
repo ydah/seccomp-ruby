@@ -59,7 +59,8 @@ filter.allow(:openat, filter.arg(2).masked_eq(mask: 0o3, value: 0))
 filter.deny(:close, filter.arg(0).eq(2), errno: Errno::EBADF)
 ```
 
-Use `Seccomp.supports?` before calling APIs introduced after libseccomp 2.5:
+Use `Seccomp.supports?` before calling optional APIs. It checks both compile-time availability and
+the runtime API level where applicable:
 
 ```ruby
 filter.transaction { filter.allow(:read) } if Seccomp.supports?(:transaction)

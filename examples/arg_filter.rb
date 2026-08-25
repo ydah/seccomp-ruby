@@ -8,10 +8,11 @@ pid = fork do
   filter.deny(:write, filter.arg(0).eq($stdout.fileno), errno: Errno::EPERM)
   filter.load!
   begin
-    $stdout.write("blocked\n")
+    $stdout.syswrite("blocked\n")
   rescue Errno::EPERM
-    $stderr.write("writes to stdout are blocked\n")
+    $stderr.syswrite("writes to stdout are blocked\n")
   end
   Process.exit!(0)
 end
-Process.waitpid(pid)
+_, status = Process.waitpid2(pid)
+abort "sandbox child failed" unless status.success?

@@ -16,6 +16,9 @@ require_relative "seccomp/notifier"
 
 ## Native bindings and Ruby-friendly APIs for libseccomp.
 module Seccomp
+  FEATURE_API_LEVELS = { notify: 5, notify_addfd: 5, wait_killable: 7 }.freeze
+  private_constant :FEATURE_API_LEVELS
+
   ## Semantic version of the linked libseccomp library.
   LibraryVersion = Struct.new(:major, :minor, :micro) do
     # @return [String] dotted version string
@@ -51,7 +54,8 @@ module Seccomp
     # @return [Boolean] whether the linked build provides it
     # @example `Seccomp.supports?(:transaction)`
     def supports?(feature)
-      LowLevel.supports?(feature)
+      required = FEATURE_API_LEVELS[feature]
+      LowLevel.supports?(feature) && (!required || api_level >= required)
     end
 
     # @param default [Symbol, Integer] default action

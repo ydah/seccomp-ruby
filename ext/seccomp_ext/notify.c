@@ -15,10 +15,51 @@ seccomp_ext_notify_receive_without_gvl(void *pointer)
 {
     struct seccomp_receive_args *args = pointer;
 
-    do {
-        args->rc = seccomp_notify_receive(args->fd, args->request);
-    } while (args->rc == -EINTR);
+    args->rc = seccomp_notify_receive(args->fd, args->request);
     return NULL;
+}
+
+static VALUE
+seccomp_ext_notify_receive_free(VALUE pointer)
+{
+    struct seccomp_receive_args *args = (struct seccomp_receive_args *)pointer;
+
+    seccomp_notify_free(args->request, NULL);
+    args->request = NULL;
+    return Qnil;
+}
+
+static VALUE
+seccomp_ext_notify_receive_call(VALUE pointer)
+{
+    struct seccomp_receive_args *args = (struct seccomp_receive_args *)pointer;
+    VALUE result;
+    VALUE values;
+    uint64_t request_args[6];
+    int index;
+
+    do {
+        rb_thread_call_without_gvl(seccomp_ext_notify_receive_without_gvl,
+                                   args, RUBY_UBF_IO, NULL);
+    } while (args->rc == -EINTR);
+    if (args->rc < 0)
+        return rb_ary_new_from_args(2, INT2NUM(args->rc), Qnil);
+
+    result = rb_hash_new();
+    rb_hash_aset(result, ID2SYM(rb_intern("id")), ULL2NUM(args->request->id));
+    rb_hash_aset(result, ID2SYM(rb_intern("pid")), UINT2NUM(args->request->pid));
+    rb_hash_aset(result, ID2SYM(rb_intern("flags")), UINT2NUM(args->request->flags));
+    rb_hash_aset(result, ID2SYM(rb_intern("syscall")), INT2NUM(args->request->data.nr));
+    rb_hash_aset(result, ID2SYM(rb_intern("arch")),
+                 seccomp_ext_uint32(args->request->data.arch));
+    rb_hash_aset(result, ID2SYM(rb_intern("instruction_pointer")),
+                 ULL2NUM(args->request->data.instruction_pointer));
+    memcpy(request_args, args->request->data.args, sizeof(request_args));
+    values = rb_ary_new_capa(6);
+    for (index = 0; index < 6; index++)
+        rb_ary_push(values, ULL2NUM(request_args[index]));
+    rb_hash_aset(result, ID2SYM(rb_intern("args")), values);
+    return rb_ary_new_from_args(2, INT2NUM(0), result);
 }
 
 static VALUE
@@ -33,55 +74,19 @@ seccomp_ext_notify_fd(VALUE self, VALUE object)
 static VALUE
 seccomp_ext_notify_receive(VALUE self, VALUE fd_value)
 {
-    struct seccomp_notif *request = NULL;
-    struct seccomp_receive_args args;
-    VALUE result;
-    VALUE values;
-    uint64_t request_id;
-    uint32_t request_pid;
-    uint32_t request_flags;
-    int request_syscall;
-    uint32_t request_arch;
-    uint64_t request_instruction_pointer;
-    uint64_t request_args[6];
+    struct seccomp_receive_args args = {
+        .fd = seccomp_ext_num_to_int(fd_value, "fd"),
+        .request = NULL,
+        .rc = 0,
+    };
     int rc;
-    int index;
 
     (void)self;
-    rc = seccomp_notify_alloc(&request, NULL);
+    rc = seccomp_notify_alloc(&args.request, NULL);
     if (rc < 0)
         return rb_ary_new_from_args(2, INT2NUM(rc), Qnil);
-    args.fd = seccomp_ext_num_to_int(fd_value, "fd");
-    args.request = request;
-    args.rc = 0;
-    rb_thread_call_without_gvl(seccomp_ext_notify_receive_without_gvl, &args, RUBY_UBF_IO, NULL);
-    if (args.rc < 0) {
-        seccomp_notify_free(request, NULL);
-        return rb_ary_new_from_args(2, INT2NUM(args.rc), Qnil);
-    }
-
-    request_id = request->id;
-    request_pid = request->pid;
-    request_flags = request->flags;
-    request_syscall = request->data.nr;
-    request_arch = request->data.arch;
-    request_instruction_pointer = request->data.instruction_pointer;
-    memcpy(request_args, request->data.args, sizeof(request_args));
-    seccomp_notify_free(request, NULL);
-
-    result = rb_hash_new();
-    rb_hash_aset(result, ID2SYM(rb_intern("id")), ULL2NUM(request_id));
-    rb_hash_aset(result, ID2SYM(rb_intern("pid")), UINT2NUM(request_pid));
-    rb_hash_aset(result, ID2SYM(rb_intern("flags")), UINT2NUM(request_flags));
-    rb_hash_aset(result, ID2SYM(rb_intern("syscall")), INT2NUM(request_syscall));
-    rb_hash_aset(result, ID2SYM(rb_intern("arch")), seccomp_ext_uint32(request_arch));
-    rb_hash_aset(result, ID2SYM(rb_intern("instruction_pointer")),
-                 ULL2NUM(request_instruction_pointer));
-    values = rb_ary_new_capa(6);
-    for (index = 0; index < 6; index++)
-        rb_ary_push(values, ULL2NUM(request_args[index]));
-    rb_hash_aset(result, ID2SYM(rb_intern("args")), values);
-    return rb_ary_new_from_args(2, INT2NUM(0), result);
+    return rb_ensure(seccomp_ext_notify_receive_call, (VALUE)&args,
+                     seccomp_ext_notify_receive_free, (VALUE)&args);
 }
 
 static VALUE
@@ -129,19 +134,24 @@ seccomp_ext_notify_addfd(VALUE self, VALUE fd_value, VALUE id, VALUE flags,
                          VALUE source_fd, VALUE new_fd, VALUE new_fd_flags)
 {
 #if defined(HAVE_SECCOMP_NOTIFY_ADDFD) || defined(HAVE_SECCOMP_IOCTL_NOTIF_ADDFD)
+    uint32_t target_flags = seccomp_ext_num_to_uint32(new_fd_flags, "new fd flags");
     struct seccomp_notif_addfd addfd = {
         .id = seccomp_ext_num_to_uint64(id, "id"),
         .flags = seccomp_ext_num_to_uint32(flags, "flags"),
         .srcfd = seccomp_ext_num_to_uint32(source_fd, "source fd"),
         .newfd = seccomp_ext_num_to_uint32(new_fd, "new fd"),
 #ifdef HAVE_STRUCT_SECCOMP_NOTIF_ADDFD_NEWFD_FLAGS
-        .newfd_flags = seccomp_ext_num_to_uint32(new_fd_flags, "new fd flags"),
+        .newfd_flags = target_flags,
 #endif
     };
     int fd = seccomp_ext_num_to_int(fd_value, "fd");
 
     (void)self;
-    (void)new_fd_flags;
+#ifndef HAVE_STRUCT_SECCOMP_NOTIF_ADDFD_NEWFD_FLAGS
+    if (target_flags != 0)
+        rb_raise(rb_path2class("Seccomp::NotSupportedError"),
+                 "new fd flags are unavailable with these headers");
+#endif
 #ifdef HAVE_SECCOMP_NOTIFY_ADDFD
     return INT2NUM(seccomp_notify_addfd(fd, &addfd));
 #else

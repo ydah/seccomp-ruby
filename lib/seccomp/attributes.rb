@@ -21,6 +21,14 @@ module Seccomp
     # Attributes exposed as predicate accessors.
     # @api private
     BOOLEAN_ATTRIBUTES = %i[no_new_privs tsync tskip log ssb raw_rc wait_killable].freeze
+    # Minimum runtime API level for newer attributes.
+    # @api private
+    ATTRIBUTE_API_LEVELS = {
+      FilterAttr::CTL_TSYNC => 2,
+      FilterAttr::CTL_LOG => 3,
+      FilterAttr::CTL_SSB => 4,
+      (FilterAttr::CTL_WAITKILL if FilterAttr.const_defined?(:CTL_WAITKILL)) => 7
+    }.compact.freeze
 
     # @param attribute [Symbol, Integer] attribute name or enum value
     # @return [Integer] raw attribute value
@@ -41,7 +49,13 @@ module Seccomp
     # @example `filter[:optimize] = 2`
     def []=(attribute, value)
       synchronize do
-        Error.check!(LowLevel.attr_set(@context, resolve_attribute(attribute), value),
+        resolved = resolve_attribute(attribute)
+        value = Action.resolve(value) if resolved == FilterAttr::ACT_BADARCH
+        if resolved == FilterAttr::CTL_TSYNC && value.is_a?(Integer) && !value.zero?
+          ensure_notification_tsync_supported!(tsync: true)
+        end
+
+        Error.check!(LowLevel.attr_set(@context, resolved, value),
                      call: "seccomp_attr_set", hint: "attribute #{attribute}")
       end
       value
@@ -64,7 +78,7 @@ module Seccomp
     # @raise [Error] if rejected
     # @example `filter.bad_arch_action = :kill_process`
     def bad_arch_action=(value)
-      self[:bad_arch_action] = Action.resolve(value)
+      self[:bad_arch_action] = value
     end
 
     BOOLEAN_ATTRIBUTES.each do |name|
@@ -93,11 +107,21 @@ module Seccomp
     private
 
     def resolve_attribute(attribute)
-      return attribute if attribute.is_a?(Integer)
+      resolved = if attribute.is_a?(Integer)
+                   attribute
+                 elsif attribute.respond_to?(:to_sym)
+                   ATTRIBUTE_NAMES.fetch(attribute.to_sym) do
+                     message = "filter attribute is not available: #{attribute.inspect}"
+                     raise NotSupportedError, message
+                   end
+                 else
+                   raise ArgumentError, "unknown filter attribute: #{attribute.inspect}"
+                 end
+      required = ATTRIBUTE_API_LEVELS[resolved]
+      return resolved unless required
+      return resolved if Seccomp.api_level >= required
 
-      ATTRIBUTE_NAMES.fetch(attribute.to_sym) do
-        raise NotSupportedError, "filter attribute is not available: #{attribute.inspect}"
-      end
+      raise NotSupportedError, "filter attribute requires libseccomp API level #{required}"
     end
   end
 end

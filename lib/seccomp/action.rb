@@ -12,6 +12,16 @@ module Seccomp
     # Base value for trace actions.
     # @api private
     TRACE = 0x7FF0_0000
+    # Mask selecting an action without its payload.
+    # @api private
+    ACTION_MASK = 0xFFFF_0000
+    # Minimum runtime API level for newer actions.
+    # @api private
+    API_LEVELS = {
+      KILL_PROCESS => 3,
+      LOG => 3,
+      NOTIFY => 5
+    }.freeze
 
     # Symbol-to-action lookup.
     # @api private
@@ -58,13 +68,26 @@ module Seccomp
     # @param value [Symbol, Integer, Array] action representation
     # @return [Integer] action constant
     # @raise [ArgumentError] for an unknown action
+    # @raise [NotSupportedError] when the runtime API level is too low
     # @example `Action.resolve([:errno, Errno::EPERM])`
     def resolve(value)
-      return value if value.is_a?(Integer)
-      return resolve_tuple(value) if value.is_a?(Array)
-      raise ArgumentError, "unknown action: #{value.inspect}" unless value.respond_to?(:to_sym)
+      action = if value.is_a?(Integer)
+                 value
+               elsif value.is_a?(Array)
+                 resolve_tuple(value)
+               else
+                 unless value.respond_to?(:to_sym)
+                   raise ArgumentError, "unknown action: #{value.inspect}"
+                 end
 
-      NAMES.fetch(value.to_sym) { raise ArgumentError, "unknown action: #{value.inspect}" }
+                 NAMES.fetch(value.to_sym) do
+                   raise ArgumentError, "unknown action: #{value.inspect}"
+                 end
+               end
+      required = API_LEVELS.fetch(action & ACTION_MASK, 1)
+      return action if required == 1 || Seccomp.api_level >= required
+
+      raise NotSupportedError, "action requires libseccomp API level #{required}"
     end
 
     # @param value [Integer] action value
@@ -81,18 +104,18 @@ module Seccomp
     def errno_number(value)
       return value::Errno if value.is_a?(Class) && value < SystemCallError
       return value.errno if value.is_a?(SystemCallError)
+      raise ArgumentError, "errno must be an Integer or system error" unless value.is_a?(Integer)
 
-      Integer(value)
+      value
     end
     private_class_method :errno_number
 
     def data(value)
-      number = Integer(value)
-      unless (0..DATA_MASK).cover?(number)
+      unless value.is_a?(Integer) && (0..DATA_MASK).cover?(value)
         raise ArgumentError, "action data must be between 0 and 65535"
       end
 
-      number
+      value
     end
     private_class_method :data
 

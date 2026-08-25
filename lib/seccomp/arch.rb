@@ -25,6 +25,9 @@ module Seccomp
     # @example `Arch.resolve(:x86_64)`
     def resolve(value)
       return value if value.is_a?(Integer)
+      unless value.respond_to?(:to_sym)
+        raise ArgumentError, "unknown architecture: #{value.inspect}"
+      end
 
       key = value.to_sym
       all.fetch(key) do

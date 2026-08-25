@@ -14,6 +14,10 @@ RSpec.describe Seccomp::Arch do
       eq(described_class.native)
     )
   end
+
+  it "rejects values that are not architecture names or tokens" do
+    expect { described_class.resolve(nil) }.to raise_error(ArgumentError)
+  end
 end
 
 RSpec.describe Seccomp::Syscall do
@@ -26,5 +30,9 @@ RSpec.describe Seccomp::Syscall do
     expect { described_class.number(:definitely_not_a_syscall) }.to(
       raise_error(Seccomp::UnknownSyscallError)
     )
+  end
+
+  it "does not truncate syscall numbers" do
+    expect { described_class.name(1.5) }.to raise_error(ArgumentError)
   end
 end

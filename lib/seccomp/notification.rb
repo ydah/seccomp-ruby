@@ -46,6 +46,7 @@ module Seccomp
     # @param errno [Integer, SystemCallError, Class] positive errno
     # @return [nil]
     # @raise [Error] if responding fails
+    # @raise [ArgumentError] for an invalid errno
     # @example `notification.deny(Errno::EPERM)`
     def deny(errno)
       number = if errno.is_a?(Class) && errno < SystemCallError
@@ -53,7 +54,11 @@ module Seccomp
                elsif errno.is_a?(SystemCallError)
                  errno.errno
                else
-                 Integer(errno)
+                 unless errno.is_a?(Integer)
+                   raise ArgumentError, "errno must be an Integer or system error"
+                 end
+
+                 errno
                end
       respond(error: -number.abs)
     end

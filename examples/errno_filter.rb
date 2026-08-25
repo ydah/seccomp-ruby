@@ -10,8 +10,9 @@ pid = fork do
   begin
     File.read("/etc/hostname")
   rescue Errno::EPERM
-    $stdout.write("openat denied with EPERM\n")
+    $stdout.syswrite("openat denied with EPERM\n")
   end
   Process.exit!(0)
 end
-Process.waitpid(pid)
+_, status = Process.waitpid2(pid)
+abort "sandbox child failed" unless status.success?

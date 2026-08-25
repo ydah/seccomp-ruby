@@ -21,6 +21,19 @@ RSpec.describe "filter rules and exports" do
     end
   end
 
+  it "exports in-memory BPF while another thread compacts the heap" do
+    skip "in-memory BPF export unavailable" unless Seccomp.supports?(:bpf_mem)
+
+    Seccomp::Filter.open(:allow) do |filter|
+      running = true
+      collector = Thread.new { GC.compact while running }
+      10.times { expect(filter.to_bpf.bytesize).to be_positive }
+    ensure
+      running = false
+      collector&.join
+    end
+  end
+
   it "does not deadlock when PFC output exceeds a pipe buffer" do
     Seccomp::Filter.open(:kill_process) do |filter|
       1_500.times { |value| filter.allow(:write, filter.arg(0).eq(value)) }

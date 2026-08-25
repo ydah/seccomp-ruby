@@ -88,8 +88,19 @@ RSpec.describe Seccomp::Filter do
     source&.close
   end
 
+  it "rejects a non-filter merge source" do
+    described_class.open(:allow) do |filter|
+      expect { filter.merge!(Object.new) }.to raise_error(TypeError)
+    end
+  end
+
   it "allows contexts to be reclaimed without double free" do
     100.times { described_class.new(:allow) }
+    GC.start
+  end
+
+  it "reclaims a native wrapper when initialization validation raises" do
+    expect { Seccomp::LowLevel.init(Object.new) }.to raise_error(TypeError)
     GC.start
   end
 end

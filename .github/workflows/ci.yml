@@ -58,6 +58,11 @@ jobs:
           ruby-version: "3.3"
           bundler-cache: true
       - run: bundle exec rake compile rbs yard
+      - run: |
+          bundle exec rake build
+          gem install --install-dir /tmp/seccomp-gems --no-document pkg/*.gem
+          GEM_HOME=/tmp/seccomp-gems GEM_PATH=/tmp/seccomp-gems ruby -e \
+            'require "libseccomp"; abort unless Seccomp::Filter.open(:allow) { |f| f.to_bpf }.bytesize.positive?'
       - run: >-
           RUBY_FREE_AT_EXIT=1 valgrind --leak-check=full --show-leak-kinds=definite
           --errors-for-leak-kinds=definite --error-exitcode=1 --undef-value-errors=no
@@ -67,6 +72,8 @@ jobs:
           Seccomp::Filter.open(:allow) { |filter| filter.to_pfc; filter.to_bpf };
           Seccomp::Syscall.name(Seccomp::Syscall.number(:write));
           Seccomp::LowLevel.notify_receive(-1);
+          begin Seccomp::LowLevel.notify_receive(Object.new); rescue TypeError; end;
+          begin Seccomp::LowLevel.init(Object.new); rescue TypeError; end;
           Seccomp::LowLevel.notify_respond(-1, 1, 0, 0, 0)
           }; GC.start'
 
