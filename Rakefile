@@ -7,7 +7,7 @@ require "rspec/core/rake_task"
 Rake::ExtensionTask.new("seccomp_ext")
 
 RSpec::Core::RakeTask.new(:spec) do |task|
-  task.rspec_opts = ["--tag", "~live"]
+  task.pattern = "spec/{unit,live}/**/*_spec.rb"
 end
 
 RSpec::Core::RakeTask.new("spec:unit") do |task|

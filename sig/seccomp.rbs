@@ -43,6 +43,12 @@ module Seccomp
   class NotificationCanceledError < NotificationError; end
 
   module LowLevel
+    NR_SCMP_ERROR: Integer
+    NR_SCMP_UNDEF: Integer
+    USER_NOTIF_FLAG_CONTINUE: Integer
+    ADDFD_FLAG_SETFD: Integer
+    ADDFD_FLAG_SEND: Integer
+
     class Context; end
 
     def self.version: () -> [Integer, Integer, Integer]
@@ -92,6 +98,7 @@ module Seccomp
     NOTIFY: Integer
     LOG: Integer
     ALLOW: Integer
+    TRAPX: Integer
 
     def self.errno: (errno) -> Integer
     def self.trace: (Integer) -> Integer
@@ -101,6 +108,31 @@ module Seccomp
   end
 
   module Arch
+    NATIVE: Integer
+    X86: Integer
+    X86_64: Integer
+    X32: Integer
+    ARM: Integer
+    AARCH64: Integer
+    LOONGARCH64: Integer
+    M68K: Integer
+    MIPS: Integer
+    MIPS64: Integer
+    MIPS64N32: Integer
+    MIPSEL: Integer
+    MIPSEL64: Integer
+    MIPSEL64N32: Integer
+    PPC: Integer
+    PPC64: Integer
+    PPC64LE: Integer
+    S390: Integer
+    S390X: Integer
+    PARISC: Integer
+    PARISC64: Integer
+    RISCV64: Integer
+    SH: Integer
+    SHEB: Integer
+
     def self.all: () -> Hash[Symbol, Integer]
     def self.native: () -> Integer
     def self.resolve: (arch) -> Integer
@@ -112,8 +144,28 @@ module Seccomp
     def self.name: (Integer, ?arch: arch) -> String?
   end
 
-  module Compare; end
-  module FilterAttr; end
+  module Compare
+    NE: Integer
+    LT: Integer
+    LE: Integer
+    EQ: Integer
+    GE: Integer
+    GT: Integer
+    MASKED_EQ: Integer
+  end
+
+  module FilterAttr
+    ACT_DEFAULT: Integer
+    ACT_BADARCH: Integer
+    CTL_NNP: Integer
+    CTL_TSYNC: Integer
+    API_TSKIP: Integer
+    CTL_LOG: Integer
+    CTL_SSB: Integer
+    CTL_OPTIMIZE: Integer
+    API_SYSRAWRC: Integer
+    CTL_WAITKILL: Integer
+  end
 
   class ArgCmp
     attr_reader arg: Integer
@@ -170,7 +222,7 @@ module Seccomp
     def []=: (Symbol | Integer, Integer) -> Integer
     def default_action: () -> Integer
     def bad_arch_action: () -> Integer
-    def bad_arch_action=: (action) -> action
+    def bad_arch_action=: (action) -> Integer
     def no_new_privs?: () -> bool
     def no_new_privs=: (bool) -> bool
     def tsync?: () -> bool

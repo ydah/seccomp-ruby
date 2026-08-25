@@ -63,7 +63,12 @@ jobs:
           --errors-for-leak-kinds=definite --error-exitcode=1 --undef-value-errors=no
           --max-stackframe=8388608 --suppressions=spec/support/valgrind.supp
           ruby -Ilib -e 'require "libseccomp";
-          1000.times { Seccomp::Filter.new(:allow).close }; GC.start'
+          100.times {
+          Seccomp::Filter.open(:allow) { |filter| filter.to_pfc; filter.to_bpf };
+          Seccomp::Syscall.name(Seccomp::Syscall.number(:write));
+          Seccomp::LowLevel.notify_receive(-1);
+          Seccomp::LowLevel.notify_respond(-1, 1, 0, 0, 0)
+          }; GC.start'
 
   aarch64:
     runs-on: ubuntu-24.04-arm
@@ -77,3 +82,15 @@ jobs:
           ruby-version: "3.3"
           bundler-cache: true
       - run: bundle exec rake compile spec:unit spec:live
+
+  alpine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: >-
+          docker run --rm -v "$PWD:/app" -w /app ruby:3.3-alpine sh -c
+          'apk add --no-cache build-base libseccomp-dev git &&
+          bundle config set path /tmp/bundle && bundle install &&
+          bundle exec rake compile spec:unit'
