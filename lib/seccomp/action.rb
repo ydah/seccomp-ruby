@@ -32,7 +32,7 @@ module Seccomp
     # @raise [ArgumentError] for an invalid value
     # @example `Action.errno(Errno::EPERM)`
     def errno(value)
-      ERRNO | (errno_number(value).abs & DATA_MASK)
+      ERRNO | data(errno_number(value).abs)
     end
 
     # @param value [Integer] 16-bit trace payload
@@ -62,6 +62,7 @@ module Seccomp
     def resolve(value)
       return value if value.is_a?(Integer)
       return resolve_tuple(value) if value.is_a?(Array)
+      raise ArgumentError, "unknown action: #{value.inspect}" unless value.respond_to?(:to_sym)
 
       NAMES.fetch(value.to_sym) { raise ArgumentError, "unknown action: #{value.inspect}" }
     end
@@ -96,6 +97,8 @@ module Seccomp
     private_class_method :data
 
     def resolve_tuple(tuple)
+      raise ArgumentError, "unknown action: #{tuple.inspect}" unless tuple.length == 2
+
       type, value = tuple
       return errno(value) if type == :errno
       return trace(value) if type == :trace

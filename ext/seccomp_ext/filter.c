@@ -76,14 +76,22 @@ seccomp_ext_precompute_without_gvl(void *pointer)
 #endif
 
 static void
+seccomp_ext_filter_close_notify_fd(seccomp_filter_t *filter)
+{
+    if (filter->notify_fd < 0)
+        return;
+
+    /* libseccomp owns the process-global listener and clears it on a global reset. */
+    seccomp_reset(NULL, SCMP_ACT_ALLOW);
+    filter->notify_fd = -1;
+}
+
+static void
 seccomp_filter_free(void *pointer)
 {
     seccomp_filter_t *filter = pointer;
 
-    if (filter->notify_fd >= 0) {
-        close(filter->notify_fd);
-        filter->notify_fd = -1;
-    }
+    seccomp_ext_filter_close_notify_fd(filter);
     if (filter->ctx != NULL) {
         seccomp_release(filter->ctx);
         filter->ctx = NULL;
@@ -143,10 +151,7 @@ seccomp_ext_filter_release(VALUE self, VALUE object)
 
     (void)self;
     TypedData_Get_Struct(object, seccomp_filter_t, &seccomp_filter_type, filter);
-    if (filter->notify_fd >= 0) {
-        close(filter->notify_fd);
-        filter->notify_fd = -1;
-    }
+    seccomp_ext_filter_close_notify_fd(filter);
     if (filter->ctx != NULL) {
         seccomp_release(filter->ctx);
         filter->ctx = NULL;
@@ -174,7 +179,6 @@ seccomp_ext_filter_reset(VALUE self, VALUE object, VALUE action)
     rc = seccomp_reset(filter->ctx, seccomp_ext_num_to_uint32(action, "action"));
     if (rc == 0) {
         filter->loaded = 0;
-        filter->notify_fd = -1;
         filter->in_transaction = 0;
     }
     return INT2NUM(rc);

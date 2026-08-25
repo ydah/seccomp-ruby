@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fiddle"
+require "fcntl"
 
 RSpec.describe "user notifications", :live do
   include ForkHelper
@@ -62,6 +63,51 @@ RSpec.describe "user notifications", :live do
 
     expect(status).to be_success
     expect(Marshal.load(payload)).to eq([:ok, false])
+  end
+
+  it "invalidates an id after the target process exits" do
+    payload, status = in_sandbox do
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.load!
+      notifier = filter.notifier
+      target = fork do
+        getppid.call
+        Process.exit!(0)
+      end
+      notification = notifier.receive(timeout: 2)
+      Process.kill("KILL", target)
+      Process.waitpid(target)
+      notification.valid?
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, false])
+  end
+
+  it "keeps the listener through reset and closes it with the filter" do
+    payload, status = in_sandbox do
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.load!
+      notifier = filter.notifier
+      io = notifier.instance_variable_get(:@io)
+      filter.reset
+      before_close = io.fcntl(Fcntl::F_GETFD)
+      filter.close
+      begin
+        io.fcntl(Fcntl::F_GETFD)
+        after_close = :open
+      rescue Errno::EBADF
+        after_close = :closed
+      end
+      [before_close, after_close]
+    end
+
+    expect(status).to be_success
+    before_close, after_close = Marshal.load(payload).last
+    expect(before_close).to be >= 0
+    expect(after_close).to eq(:closed)
   end
 
   it "normalizes errno signs when denying" do

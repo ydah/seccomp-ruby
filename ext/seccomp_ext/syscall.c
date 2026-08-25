@@ -2,6 +2,19 @@
 #include <stdlib.h>
 
 static VALUE
+seccomp_ext_syscall_name_to_string(VALUE pointer)
+{
+    return rb_str_new_cstr((char *)pointer);
+}
+
+static VALUE
+seccomp_ext_syscall_name_free(VALUE pointer)
+{
+    free((char *)pointer);
+    return Qnil;
+}
+
+static VALUE
 seccomp_ext_arch_resolve_name(VALUE self, VALUE name)
 {
     (void)self;
@@ -46,16 +59,14 @@ static VALUE
 seccomp_ext_syscall_resolve_num_arch(VALUE self, VALUE arch, VALUE number)
 {
     char *name;
-    VALUE result;
 
     (void)self;
     name = seccomp_syscall_resolve_num_arch(seccomp_ext_num_to_uint32(arch, "arch"),
                                             seccomp_ext_num_to_int(number, "number"));
     if (name == NULL)
         return Qnil;
-    result = rb_str_new_cstr(name);
-    free(name);
-    return result;
+    return rb_ensure(seccomp_ext_syscall_name_to_string, (VALUE)name,
+                     seccomp_ext_syscall_name_free, (VALUE)name);
 }
 
 void

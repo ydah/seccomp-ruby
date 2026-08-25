@@ -4,10 +4,10 @@ require "mkmf"
 
 abort "libseccomp is Linux-only" unless RUBY_PLATFORM.include?("linux")
 abort "seccomp.h is required" unless have_header("seccomp.h")
-abort "libseccomp >= 2.5 is required" unless have_library("seccomp", "seccomp_init")
+abort "libseccomp is required" unless have_library("seccomp", "seccomp_init")
+abort "libseccomp >= 2.5 is required" unless have_func("seccomp_notify_alloc", "seccomp.h")
 
 %w[
-  seccomp_notify_alloc
   seccomp_notify_addfd
   seccomp_transaction_start
   seccomp_transaction_commit
@@ -15,6 +15,12 @@ abort "libseccomp >= 2.5 is required" unless have_library("seccomp", "seccomp_in
   seccomp_precompute
   seccomp_export_bpf_mem
 ].each { |function| have_func(function, "seccomp.h") }
+
+if have_macro("SECCOMP_IOCTL_NOTIF_ADDFD", %w[seccomp.h sys/ioctl.h])
+  # mkmf exposes extra compiler definitions through this global.
+  # rubocop:disable-next Style/GlobalVars
+  $defs << "-DHAVE_SECCOMP_IOCTL_NOTIF_ADDFD"
+end
 
 %w[
   SCMP_ACT_TRAPX

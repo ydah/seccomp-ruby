@@ -22,12 +22,34 @@ RSpec.describe Seccomp::Filter do
 
   it "gets and sets supported attributes" do
     described_class.open(:allow) do |filter|
-      filter.no_new_privs = false
-      filter.optimize = 2
-
-      expect(filter).not_to be_no_new_privs
-      expect(filter.optimize).to eq(2)
       expect(filter.default_action).to eq(Seccomp::Action::ALLOW)
+      filter.bad_arch_action = :trap
+      expect(filter.bad_arch_action).to eq(Seccomp::Action::TRAP)
+
+      {
+        no_new_privs: [false, 1],
+        tsync: [false, 2],
+        tskip: [true, 2],
+        log: [false, 3],
+        ssb: [false, 4],
+        raw_rc: [false, 1],
+        wait_killable: [false, 7]
+      }.each do |attribute, (value, api_level)|
+        next unless Seccomp::Attributes::ATTRIBUTE_NAMES.key?(attribute)
+        next if Seccomp.api_level < api_level
+
+        filter.public_send("#{attribute}=", value)
+        expect(filter.public_send("#{attribute}?")).to eq(value)
+      end
+
+      filter.optimize = 2
+      expect(filter.optimize).to eq(2)
+    end
+  end
+
+  it "rejects false as a reset action instead of treating it as omitted" do
+    described_class.open(:allow) do |filter|
+      expect { filter.reset(false) }.to raise_error(ArgumentError)
     end
   end
 

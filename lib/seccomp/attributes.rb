@@ -69,7 +69,11 @@ module Seccomp
 
     BOOLEAN_ATTRIBUTES.each do |name|
       define_method("#{name}?") { self[name] != 0 }
-      define_method("#{name}=") { |value| self[name] = value ? 1 : 0 }
+      define_method("#{name}=") do |value|
+        enabled = !!value
+        self[name] = enabled ? 1 : 0
+        enabled
+      end
     end
 
     # @return [Integer] optimization level

@@ -17,6 +17,7 @@ module Seccomp
     def initialize(default_action = :kill_process)
       super()
       @default_action = Action.resolve(default_action)
+      @notification_rule = @default_action == Action::NOTIFY
       @context = LowLevel.init(@default_action)
     end
 
@@ -54,9 +55,10 @@ module Seccomp
     # @example `filter.reset(:allow)`
     def reset(default_action = nil)
       synchronize do
-        action = default_action ? Action.resolve(default_action) : @default_action
+        action = default_action.nil? ? @default_action : Action.resolve(default_action)
         Error.check!(LowLevel.reset(@context, action), call: "seccomp_reset")
         @default_action = action
+        @notification_rule = action == Action::NOTIFY
       end
       self
     end
@@ -68,10 +70,12 @@ module Seccomp
     def merge!(other)
       raise ArgumentError, "cannot merge a filter into itself" if equal?(other)
 
-      synchronize do
-        other.synchronize do
+      first, second = [self, other].sort_by(&:object_id)
+      first.synchronize do
+        second.synchronize do
           Error.check!(LowLevel.merge(@context, other.__send__(:context)),
                        call: "seccomp_merge", hint: "filters must have disjoint architectures")
+          @notification_rule ||= other.instance_variable_get(:@notification_rule)
         end
       end
       self
@@ -111,7 +115,7 @@ module Seccomp
     # @raise [Error] if a query fails
     # @example `filter.archs`
     def archs
-      Arch.all.keys.select { |arch| arch != :native && arch?(arch) }
+      synchronize { Arch.all.keys.select { |arch| arch != :native && arch?(arch) } }
     end
 
     # @param action [Symbol, Integer, Array] rule action
@@ -144,7 +148,7 @@ module Seccomp
       syscalls = [syscall, *arguments.take(arguments.length - comparisons.length)]
       raise TypeError, "syscalls must precede comparisons" unless comparisons.all?(ArgCmp)
 
-      syscalls.each { |name| add_rule(:allow, name, *comparisons) }
+      synchronize { syscalls.each { |name| add_rule(:allow, name, *comparisons) } }
       self
     end
 
@@ -273,6 +277,7 @@ module Seccomp
     def load!
       synchronize do
         Error.check!(LowLevel.load(@context), call: "seccomp_load")
+        LowLevel.notify_fd(@context) if @notification_rule
       end
       nil
     end
@@ -288,19 +293,24 @@ module Seccomp
     # @raise [NotSupportedError] when unavailable
     # @example `filter.transaction { filter.allow(:read) }`
     def transaction
-      raise ArgumentError, "nested transactions are not allowed" if @in_transaction
       raise NotSupportedError, "transactions unavailable" unless Seccomp.supports?(:transaction)
 
       synchronize do
-        Error.check!(LowLevel.transaction_start(@context), call: "seccomp_transaction_start")
-        @in_transaction = true
-        result = yield
-        Error.check!(LowLevel.transaction_commit(@context), call: "seccomp_transaction_commit")
-        committed = true
-        result
-      ensure
-        LowLevel.transaction_reject(@context) if @in_transaction && !committed
-        @in_transaction = false
+        raise ArgumentError, "nested transactions are not allowed" if @in_transaction
+
+        previous_notification_rule = @notification_rule
+        begin
+          Error.check!(LowLevel.transaction_start(@context), call: "seccomp_transaction_start")
+          @in_transaction = true
+          result = yield
+          Error.check!(LowLevel.transaction_commit(@context), call: "seccomp_transaction_commit")
+          committed = true
+          result
+        ensure
+          LowLevel.transaction_reject(@context) if @in_transaction && !committed
+          @notification_rule = previous_notification_rule unless committed
+          @in_transaction = false
+        end
       end
     end
 
@@ -327,15 +337,17 @@ module Seccomp
     private
 
     def add_rule_with(operation, action, syscall, comparisons)
+      action = Action.resolve(action)
       encoded = comparisons.map do |comparison|
         raise TypeError, "comparison must be a Seccomp::ArgCmp" unless comparison.is_a?(ArgCmp)
 
         comparison.to_a
       end
       synchronize do
-        Error.check!(LowLevel.public_send(operation, @context, Action.resolve(action),
+        Error.check!(LowLevel.public_send(operation, @context, action,
                                           Syscall.number(syscall), encoded),
                      call: "seccomp_#{operation}", hint: "syscall #{syscall}")
+        @notification_rule = true if action == Action::NOTIFY
       end
       self
     end

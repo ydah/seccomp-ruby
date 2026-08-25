@@ -8,7 +8,10 @@ RSpec.describe Seccomp::Action do
   end
 
   it "validates action data" do
+    expect { described_class.errno(65_536) }.to raise_error(ArgumentError)
     expect { described_class.trace(65_536) }.to raise_error(ArgumentError)
+    expect { described_class.resolve(false) }.to raise_error(ArgumentError)
+    expect { described_class.resolve(%i[errno eperm extra]) }.to raise_error(ArgumentError)
     expect { described_class.resolve(:missing) }.to raise_error(ArgumentError)
   end
 

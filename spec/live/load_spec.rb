@@ -13,10 +13,12 @@ RSpec.describe "loaded filters", :live do
 
   it "returns the configured errno" do
     payload, status = in_sandbox do
+      getpid = Fiddle::Function.new(Fiddle::Handle::DEFAULT["syscall"],
+                                    [Fiddle::TYPE_LONG], Fiddle::TYPE_LONG)
       filter = Seccomp::Filter.new(:allow)
-      filter.deny(:getppid, errno: Errno::EPERM)
+      filter.deny(:getpid, errno: Errno::EPERM)
       filter.load!
-      [getppid.call, Fiddle.last_error]
+      [getpid.call(Seccomp::Syscall.number(:getpid)), Fiddle.last_error]
     end
 
     expect(status).to be_success
@@ -69,16 +71,39 @@ RSpec.describe "loaded filters", :live do
     expect(Marshal.load(payload)).to eq(%i[ok blocked])
   end
 
-  it "sets no_new_privs" do
+  it "keeps masked comparison mask and value in the kernel order" do
     payload, status = in_sandbox do
+      probe, peer = IO.pipe
       filter = Seccomp::Filter.new(:allow)
-      filter.no_new_privs = true
+      comparison = filter.arg(0).masked_eq(mask: 0xFF, value: probe.fileno & 0xFF)
+      filter.deny(:close, comparison, errno: Errno::EPERM)
       filter.load!
-      File.read("/proc/self/status")[/^NoNewPrivs:\s+(\d+)/, 1]
+      begin
+        probe.close
+        :not_blocked
+      rescue Errno::EPERM
+        peer.close
+        :blocked
+      end
     end
 
     expect(status).to be_success
-    expect(Marshal.load(payload)).to eq([:ok, "1"])
+    expect(Marshal.load(payload)).to eq(%i[ok blocked])
+  end
+
+  it "sets no_new_privs" do
+    payload, status = in_sandbox do
+      prctl = Fiddle::Function.new(Fiddle::Handle::DEFAULT["prctl"],
+                                   [Fiddle::TYPE_INT, Fiddle::TYPE_LONG, Fiddle::TYPE_LONG,
+                                    Fiddle::TYPE_LONG, Fiddle::TYPE_LONG], Fiddle::TYPE_INT)
+      filter = Seccomp::Filter.new(:allow)
+      filter.no_new_privs = true
+      filter.load!
+      prctl.call(39, 0, 0, 0, 0) # PR_GET_NO_NEW_PRIVS
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, 1])
   end
 
   it "is inherited by forked children" do

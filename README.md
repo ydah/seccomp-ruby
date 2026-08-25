@@ -64,6 +64,7 @@ Use `Seccomp.supports?` before calling APIs introduced after libseccomp 2.5:
 ```ruby
 filter.transaction { filter.allow(:read) } if Seccomp.supports?(:transaction)
 filter.precompute if Seccomp.supports?(:precompute)
+notification.add_fd(file) if Seccomp.supports?(:notify_addfd)
 ```
 
 ## User notifications
@@ -81,6 +82,9 @@ notification.continue!
 > `/proc/<pid>/mem`, call `notification.valid?` again after reading and before responding. This
 > reduces, but cannot eliminate, time-of-check/time-of-use races. `continue!` must only be used when
 > the target syscall is safe to execute with its current arguments.
+
+libseccomp keeps one notification listener in process-global state. Closing its `Notifier` or
+owning `Filter` closes and resets that listener; use one notification supervisor per process.
 
 ## Thread and architecture notes
 
