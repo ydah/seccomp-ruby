@@ -262,6 +262,23 @@ RSpec.describe "user notifications", :live do
     expect(Marshal.load(payload).last).to be_positive
   end
 
+  it "does not close the fd-zero reservation after loading" do
+    payload, status = in_sandbox do
+      close_fd = Fiddle::Function.new(Fiddle::Handle::DEFAULT["close"],
+                                      [Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      close_fd.call(0)
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:close)
+      filter.load!
+      notifier = filter.notifier
+      Thread.new { notifier.receive(timeout: 2).continue! }
+      :loaded
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq(%i[ok loaded])
+  end
+
   it "interrupts a blocked low-level receive" do
     payload, status = in_sandbox do
       filter = Seccomp::Filter.new(:allow)

@@ -472,12 +472,13 @@ seccomp_ext_filter_load(VALUE self, VALUE object)
 
     (void)self;
     if (fcntl(STDIN_FILENO, F_GETFD) < 0 && errno == EBADF)
-        reserved_fd = open("/dev/null", O_RDONLY);
+        reserved_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
     notify_fd_before = seccomp_notify_fd(filter->ctx);
     rb_thread_call_without_gvl(seccomp_ext_load_without_gvl, &args, RUBY_UBF_IO, NULL);
-    if (reserved_fd >= 0)
+    if (reserved_fd >= 0 && args.rc < 0)
         close(reserved_fd);
     if (args.rc == 0) {
+        /* Keep fd 0 reserved: close(2) may now be filtered by this load. */
         filter->loaded = 1;
         notify_fd_after = seccomp_notify_fd(filter->ctx);
         if (notify_fd_after >= 0 && notify_fd_after != notify_fd_before)
