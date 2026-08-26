@@ -22,8 +22,9 @@ module Seccomp
       @receive_lock = filter.__send__(:notification_receive_lock)
     end
 
-    # @param timeout [Numeric, nil] seconds to wait
+    # @param timeout [Numeric, nil] nonnegative finite real seconds to wait
     # @return [Notification, nil] request or nil on timeout
+    # @raise [TypeError, ArgumentError, RangeError] if timeout is invalid
     # @raise [ClosedFilterError] if the owning filter closes
     # @raise [NotificationCanceledError] if the target exits
     # @example `notifier.receive(timeout: 1)`
@@ -61,8 +62,8 @@ module Seccomp
     # @example `notifier.respond(id: id, val: 0)`
     def respond(id:, val: 0, error: 0, flags: 0)
       ensure_open!
-      Error.check!(LowLevel.notify_respond(@fd, id, val, error, flags),
-                   call: "seccomp_notify_respond")
+      check_notification_result!(LowLevel.notify_respond(@fd, id, val, error, flags),
+                                 call: "seccomp_notify_respond")
       nil
     end
 
@@ -76,7 +77,7 @@ module Seccomp
       return true if result.zero?
       return false if [-Errno::ENOENT::Errno, -Errno::EINVAL::Errno].include?(result)
 
-      Error.check!(result, call: "seccomp_notify_id_valid")
+      check_notification_result!(result, call: "seccomp_notify_id_valid")
     end
 
     # @param id [Integer] notification ID
@@ -90,7 +91,7 @@ module Seccomp
     def add_fd(id:, source_fd:, flags: 0, newfd: 0, newfd_flags: 0)
       ensure_open!
       result = LowLevel.notify_addfd(@fd, id, flags, source_fd, newfd, newfd_flags)
-      Error.check!(result, call: "seccomp_notify_addfd")
+      check_notification_result!(result, call: "seccomp_notify_addfd")
     end
 
     # @return [nil]
@@ -120,7 +121,7 @@ module Seccomp
         )
       end
 
-      Error.check!(result, call: "seccomp_notify_receive")
+      check_notification_result!(result, call: "seccomp_notify_receive")
       Notification.new(self, data)
     end
 
@@ -145,8 +146,16 @@ module Seccomp
 
     def validate_timeout!(timeout)
       return if timeout.nil?
-      raise TypeError, "timeout must be Numeric or nil" unless timeout.is_a?(Numeric)
+      unless timeout.is_a?(Numeric) && timeout.real?
+        raise TypeError, "timeout must be a real Numeric or nil"
+      end
       raise ArgumentError, "time interval must not be negative" if timeout.negative?
+      raise RangeError, "time interval must be finite" unless timeout.finite?
+    end
+
+    def check_notification_result!(result, call:)
+      ensure_open! if result == -Errno::EBADF::Errno
+      Error.check!(result, call: call)
     end
 
     def wait_readable(timeout)
