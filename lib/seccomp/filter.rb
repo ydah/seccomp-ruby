@@ -22,6 +22,7 @@ module Seccomp
       @default_action = Action.resolve(default_action)
       @notification_rule = @default_action == Action::NOTIFY
       @listener_active = false
+      @notification_receive_lock = Mutex.new
       @context = LowLevel.init(@default_action)
     end
 
@@ -86,8 +87,7 @@ module Seccomp
       first, second = [self, other].sort_by(&:object_id)
       first.synchronize do
         second.synchronize do
-          notification_rule = @notification_rule ||
-                              other.instance_variable_get(:@notification_rule)
+          notification_rule = @notification_rule || other.instance_variable_get(:@notification_rule)
           if notification_rule
             ensure_notification_tsync_supported!(notification_action: true,
                                                  tsync: tsync? || other.tsync?)
@@ -363,7 +363,7 @@ module Seccomp
 
     protected
 
-    attr_reader :context
+    attr_reader :context, :notification_receive_lock
 
     private
 

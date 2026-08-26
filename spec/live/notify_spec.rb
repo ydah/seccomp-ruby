@@ -258,6 +258,32 @@ RSpec.describe "user notifications", :live do
     expect(Marshal.load(payload)).to eq(%i[ok closed])
   end
 
+  it "honors finite timeouts with competing receivers" do
+    payload, status = in_sandbox do
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.load!
+      ready = Queue.new
+      receivers = 2.times.map do
+        Thread.new do
+          ready << true
+          notification = filter.notifier.receive(timeout: 0.2)
+          notification&.allow(432)
+          notification ? :received : :timeout
+        end
+      end
+      2.times { ready.pop }
+      sleep 0.05
+      result = getppid.call
+      states = receivers.map { |receiver| receiver.join(1) ? receiver.value : :blocked }
+      filter.close
+      [result, states.sort]
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, [432, %i[received timeout]]])
+  end
+
   it "normalizes errno signs when denying" do
     payload, status = in_sandbox do
       result, = with_notification { |notification| notification.deny(Errno::EPERM) }

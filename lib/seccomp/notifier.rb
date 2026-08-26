@@ -19,6 +19,7 @@ module Seccomp
       @filter = filter
       @fd = fd
       @io = IO.for_fd(fd, autoclose: false)
+      @receive_lock = filter.__send__(:notification_receive_lock)
     end
 
     # @param timeout [Numeric, nil] seconds to wait
@@ -27,20 +28,14 @@ module Seccomp
     # @raise [NotificationCanceledError] if the target exits
     # @example `notifier.receive(timeout: 1)`
     def receive(timeout: nil)
-      return nil unless wait_readable(timeout)
+      validate_timeout!(timeout)
+      deadline = monotonic_time + timeout if timeout
+      acquired = acquire_receive_lock(deadline)
+      return nil unless acquired
 
-      ensure_open!
-
-      result, data = LowLevel.notify_receive(@fd)
-      if [-Errno::ENOENT::Errno, -Errno::ECANCELED::Errno].include?(result)
-        raise NotificationCanceledError.new(
-          "seccomp_notify_receive failed: notification was canceled",
-          errno: -result, call: "seccomp_notify_receive"
-        )
-      end
-
-      Error.check!(result, call: "seccomp_notify_receive")
-      Notification.new(self, data)
+      receive_locked(remaining_timeout(deadline))
+    ensure
+      @receive_lock.unlock if acquired
     end
 
     # @yield [Notification] each request
@@ -111,6 +106,48 @@ module Seccomp
     end
 
     private
+
+    def receive_locked(timeout)
+      return nil unless wait_readable(timeout)
+
+      ensure_open!
+
+      result, data = LowLevel.notify_receive(@fd)
+      if [-Errno::ENOENT::Errno, -Errno::ECANCELED::Errno].include?(result)
+        raise NotificationCanceledError.new(
+          "seccomp_notify_receive failed: notification was canceled",
+          errno: -result, call: "seccomp_notify_receive"
+        )
+      end
+
+      Error.check!(result, call: "seccomp_notify_receive")
+      Notification.new(self, data)
+    end
+
+    def acquire_receive_lock(deadline)
+      return @receive_lock.lock unless deadline
+
+      loop do
+        return true if @receive_lock.try_lock
+
+        remaining = deadline - monotonic_time
+        return false if remaining <= 0
+
+        sleep([remaining, CLOSE_POLL_INTERVAL].min)
+      end
+    end
+
+    def remaining_timeout(deadline)
+      deadline && [deadline - monotonic_time, 0].max
+    end
+
+    def monotonic_time = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+    def validate_timeout!(timeout)
+      return if timeout.nil?
+      raise TypeError, "timeout must be Numeric or nil" unless timeout.is_a?(Numeric)
+      raise ArgumentError, "time interval must not be negative" if timeout.negative?
+    end
 
     def wait_readable(timeout)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout if timeout
