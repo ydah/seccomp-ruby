@@ -12,6 +12,7 @@ RSpec.describe Seccomp::Notification do
     notification = described_class.new(Object.new, data)
 
     expect { notification.deny("1") }.to raise_error(ArgumentError)
+    expect { notification.deny(SystemCallError.new("missing")) }.to raise_error(ArgumentError)
     expect { notification.respond(error: 0.0) }.to raise_error(ArgumentError)
   end
 

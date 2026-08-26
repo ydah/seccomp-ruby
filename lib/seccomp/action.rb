@@ -115,11 +115,18 @@ module Seccomp
     end
 
     def errno_number(value)
-      return value::Errno if value.is_a?(Class) && value < SystemCallError
-      return value.errno if value.is_a?(SystemCallError)
-      raise ArgumentError, "errno must be an Integer or system error" unless value.is_a?(Integer)
+      number = if value.is_a?(Class) && value < SystemCallError
+                 value.const_get(:Errno, false) if value.const_defined?(:Errno, false)
+               elsif value.is_a?(SystemCallError)
+                 value.errno
+               else
+                 value
+               end
+      unless number.is_a?(Integer)
+        raise ArgumentError, "errno must be an Integer or system error with an errno"
+      end
 
-      value
+      number
     end
     private_class_method :errno_number
 

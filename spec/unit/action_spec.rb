@@ -11,6 +11,8 @@ RSpec.describe Seccomp::Action do
     expect { described_class.errno(0) }.to raise_error(ArgumentError)
     expect { described_class.errno(65_536) }.to raise_error(ArgumentError)
     expect { described_class.errno(1.5) }.to raise_error(ArgumentError)
+    expect { described_class.errno(SystemCallError.new("missing")) }.to raise_error(ArgumentError)
+    expect { described_class.errno(Class.new(SystemCallError)) }.to raise_error(ArgumentError)
     expect { described_class.trace(65_536) }.to raise_error(ArgumentError)
     expect { described_class.trace("1") }.to raise_error(ArgumentError)
     expect { described_class.resolve(false) }.to raise_error(ArgumentError)
