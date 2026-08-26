@@ -3,18 +3,40 @@
 RSpec.describe Seccomp::Filter do
   it "closes idempotently and rejects later operations" do
     filter = described_class.new(:allow)
+    source = described_class.new(:allow)
     context = filter.__send__(:context)
     expect(filter.close).to be_nil
     expect(filter.close).to be_nil
     expect(filter).to be_closed
     expect { filter.reset }.to raise_error(Seccomp::ClosedFilterError)
-    operations = %i[
-      export_bpf_mem precompute transaction_start transaction_commit transaction_reject
-    ]
-    operations.each do |operation|
-      expect { Seccomp::LowLevel.public_send(operation, context) }
+    operations = {
+      reset: [Seccomp::Action::ALLOW],
+      merge: [source.__send__(:context)],
+      attr_get: [Seccomp::FilterAttr::ACT_DEFAULT],
+      attr_set: [Seccomp::FilterAttr::CTL_NNP, 1],
+      arch_add: [Seccomp::Arch::X86],
+      arch_remove: [Seccomp::Arch::X86],
+      arch_exist: [Seccomp::Arch::X86],
+      rule_add_array: [Seccomp::Action::ALLOW, 0, []],
+      rule_add_exact_array: [Seccomp::Action::ALLOW, 0, []],
+      syscall_priority: [0, 1],
+      export_pfc: [$stdout.fileno],
+      export_bpf: [$stdout.fileno],
+      export_bpf_mem: [],
+      precompute: [],
+      load: [],
+      loaded?: [],
+      transaction_start: [],
+      transaction_commit: [],
+      transaction_reject: [],
+      notify_fd: []
+    }
+    operations.each do |operation, arguments|
+      expect { Seccomp::LowLevel.public_send(operation, context, *arguments) }
         .to raise_error(Seccomp::ClosedFilterError)
     end
+  ensure
+    source&.close
   end
 
   it "closes filters opened with a block" do
