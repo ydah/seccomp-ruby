@@ -28,6 +28,8 @@ struct seccomp_load_args {
     int rc;
 };
 
+static int seccomp_ext_any_filter_loaded;
+
 static void *
 seccomp_ext_load_without_gvl(void *pointer)
 {
@@ -537,21 +539,23 @@ seccomp_ext_filter_load(VALUE self, VALUE object)
     int reserved_fd = -1;
 
     (void)self;
+    /* libseccomp retains notification state after rejecting a transaction. */
+    if (filter->notification_used && !filter->has_notification)
+        return INT2NUM(-EOPNOTSUPP);
     if (filter->notification_used && fcntl(STDIN_FILENO, F_GETFD) < 0 && errno == EBADF)
         reserved_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
     notify_fd_before = seccomp_notify_fd(filter->ctx);
     rb_thread_call_without_gvl(seccomp_ext_load_without_gvl, &args, RUBY_UBF_IO, NULL);
     if (args.rc == 0) {
         filter->loaded = 1;
+        seccomp_ext_any_filter_loaded = 1;
         notify_fd_after = seccomp_notify_fd(filter->ctx);
         if (notify_fd_after >= 0 && notify_fd_after != notify_fd_before) {
             filter->notify_fd = notify_fd_after;
-            if (!filter->has_notification)
-                seccomp_ext_filter_close_notify_fd(filter);
         }
     }
-    /* Keep fd 0 only when close(2) may now be filtered by this load. */
-    if (reserved_fd >= 0 && (args.rc < 0 || !filter->has_notification))
+    /* After any successful load, close(2) may already be filtered. */
+    if (reserved_fd >= 0 && args.rc < 0 && !seccomp_ext_any_filter_loaded)
         close(reserved_fd);
     return INT2NUM(args.rc);
 }

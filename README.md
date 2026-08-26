@@ -91,7 +91,11 @@ the listener is active; use one notification supervisor per process.
 
 If file descriptor 0 is closed when a notification filter is loaded, the gem reserves it with
 `/dev/null` and keeps it open after a successful load; closing it afterward could itself be blocked
-by the filter. Filters without notification actions leave file descriptor 0 unchanged.
+by the irreversible filter. Filters without notification actions leave file descriptor 0 unchanged.
+If a notification load fails after an earlier filter was loaded, the reservation is kept rather than
+risk an internal `close(2)` being intercepted. Rolling back a transaction that added a notification
+rule requires `Filter#reset` or a new notification rule before loading that filter, due to native
+libseccomp state retained by the rejected transaction.
 
 ## Thread and architecture notes
 

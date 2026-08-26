@@ -165,6 +165,13 @@ RSpec.describe "loaded filters", :live do
       rescue RuntimeError
         nil
       end
+      rejected = begin
+        filter.load!
+        false
+      rescue Seccomp::NotSupportedError
+        true
+      end
+      filter.reset
       close_fd.call(0)
       filter.load!
       descriptor_zero = fcntl.call(0, Fcntl::F_GETFD)
@@ -175,12 +182,55 @@ RSpec.describe "loaded filters", :live do
       notification_filter.load!
       listener = notification_filter.notifier.instance_variable_get(:@fd)
       notification_filter.close
-      [descriptor_zero, listener]
+      [rejected, descriptor_zero, listener]
     end
 
     expect(status).to be_success
-    descriptor_zero, listener = Marshal.load(payload).last
+    rejected, descriptor_zero, listener = Marshal.load(payload).last
+    expect(rejected).to be(true)
     expect(descriptor_zero).to eq(-1)
     expect(listener).to be_positive
+  end
+
+  it "does not close a failed-load reservation after an earlier filter load" do
+    payload, status = in_sandbox(timeout: 3) do
+      close_fd = Fiddle::Function.new(Fiddle::Handle::DEFAULT["close"],
+                                      [Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      fcntl = Fiddle::Function.new(Fiddle::Handle::DEFAULT["fcntl"],
+                                   [Fiddle::TYPE_INT, Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      close_fd.call(0)
+      owner = Seccomp::Filter.new(:allow)
+      owner.kill(:close, owner.arg(0).eq(0))
+      owner.load!
+
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.remove_arch(:native)
+      result = Seccomp::LowLevel.load(filter.__send__(:context))
+      [result, fcntl.call(0, Fcntl::F_GETFD)]
+    end
+
+    expect(status).to be_success
+    result, descriptor_zero = Marshal.load(payload).last
+    expect(result).to be_negative
+    expect(descriptor_zero).to be >= 0
+  end
+
+  it "closes a failed-load reservation before any filter load" do
+    payload, status = in_sandbox do
+      close_fd = Fiddle::Function.new(Fiddle::Handle::DEFAULT["close"],
+                                      [Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      fcntl = Fiddle::Function.new(Fiddle::Handle::DEFAULT["fcntl"],
+                                   [Fiddle::TYPE_INT, Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      close_fd.call(0)
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.remove_arch(:native)
+      result = Seccomp::LowLevel.load(filter.__send__(:context))
+      [result, fcntl.call(0, Fcntl::F_GETFD)]
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload).last).to eq([-Errno::EINVAL::Errno, -1])
   end
 end
