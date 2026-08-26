@@ -75,6 +75,7 @@ errors use normal positive errno values at the Ruby boundary:
 
 ```ruby
 notification.deny(Errno::EPERM) # converted to the kernel's negative errno convention
+notification.respond(error: Errno::EPERM) # direct responses use the same conversion
 notification.continue!
 ```
 

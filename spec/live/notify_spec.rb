@@ -336,6 +336,16 @@ RSpec.describe "user notifications", :live do
     expect(Marshal.load(payload)).to eq([:ok, [-1, Errno::EPERM::Errno]])
   end
 
+  it "normalizes errno classes in direct responses" do
+    payload, status = in_sandbox do
+      result, = with_notification { |notification| notification.respond(error: Errno::EPERM) }
+      [result, Fiddle.last_error]
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, [-1, Errno::EPERM::Errno]])
+  end
+
   it "installs a file descriptor in the target" do
     skip "seccomp_notify_addfd unavailable" unless Seccomp.supports?(:notify_addfd)
 

@@ -8,6 +8,7 @@ RSpec.describe Seccomp::Action do
   end
 
   it "validates action data" do
+    expect { described_class.errno(0) }.to raise_error(ArgumentError)
     expect { described_class.errno(65_536) }.to raise_error(ArgumentError)
     expect { described_class.errno(1.5) }.to raise_error(ArgumentError)
     expect { described_class.trace(65_536) }.to raise_error(ArgumentError)
@@ -18,10 +19,13 @@ RSpec.describe Seccomp::Action do
   end
 
   it "supports parameterized traps when provided by the C header" do
+    action = described_class::TRAP | 7
     if Seccomp.supports?(:trapx)
       expect(described_class.trap(7)).to eq(described_class::TRAP | 7)
+      expect(described_class.resolve(action)).to eq(action)
     else
       expect { described_class.trap(7) }.to raise_error(Seccomp::NotSupportedError)
+      expect { described_class.resolve(action) }.to raise_error(Seccomp::NotSupportedError)
     end
   end
 end

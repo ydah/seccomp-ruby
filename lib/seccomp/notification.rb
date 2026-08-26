@@ -26,12 +26,13 @@ module Seccomp
     end
 
     # @param val [Integer] syscall return value
-    # @param error [Integer] kernel-style negative errno
+    # @param error [Integer, SystemCallError, Class] positive or negative errno
     # @param flags [Integer] response flags
     # @return [nil]
     # @raise [Error] if responding fails
     # @example `notification.respond(val: 3)`
     def respond(val: 0, error: 0, flags: 0)
+      error = -errno_number(error).abs unless error.is_a?(Integer) && error.zero?
       @notifier.respond(id: id, val: val, error: error, flags: flags)
     end
 
@@ -49,17 +50,7 @@ module Seccomp
     # @raise [ArgumentError] for an invalid errno
     # @example `notification.deny(Errno::EPERM)`
     def deny(errno)
-      number = if errno.is_a?(Class) && errno < SystemCallError
-                 errno::Errno
-               elsif errno.is_a?(SystemCallError)
-                 errno.errno
-               else
-                 unless errno.is_a?(Integer)
-                   raise ArgumentError, "errno must be an Integer or system error"
-                 end
-
-                 errno
-               end
+      number = errno_number(errno)
       raise ArgumentError, "errno must not be zero" if number.zero?
 
       respond(error: -number.abs)
@@ -82,6 +73,16 @@ module Seccomp
     def add_fd(io, flags: 0, newfd: 0, newfd_flags: 0)
       @notifier.add_fd(id: id, source_fd: io.fileno, flags: flags,
                        newfd: newfd, newfd_flags: newfd_flags)
+    end
+
+    private
+
+    def errno_number(value)
+      return value::Errno if value.is_a?(Class) && value < SystemCallError
+      return value.errno if value.is_a?(SystemCallError)
+      raise ArgumentError, "errno must be an Integer or system error" unless value.is_a?(Integer)
+
+      value
     end
   end
 end

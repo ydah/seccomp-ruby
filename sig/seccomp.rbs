@@ -276,7 +276,7 @@ module Seccomp
     attr_reader args: Array[Integer]
     def initialize: (Notifier, Hash[Symbol, untyped]) -> void
     def valid?: () -> bool
-    def respond: (?val: Integer, ?error: Integer, ?flags: Integer) -> nil
+    def respond: (?val: Integer, ?error: errno, ?flags: Integer) -> nil
     def allow: (?Integer) -> nil
     def deny: (errno) -> nil
     def continue!: () -> nil

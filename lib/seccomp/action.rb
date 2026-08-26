@@ -42,7 +42,10 @@ module Seccomp
     # @raise [ArgumentError] for an invalid value
     # @example `Action.errno(Errno::EPERM)`
     def errno(value)
-      ERRNO | data(errno_number(value).abs)
+      number = errno_number(value)
+      raise ArgumentError, "errno must not be zero" if number.zero?
+
+      ERRNO | data(number.abs)
     end
 
     # @param value [Integer] 16-bit trace payload
@@ -84,11 +87,21 @@ module Seccomp
                    raise ArgumentError, "unknown action: #{value.inspect}"
                  end
                end
+      ensure_supported!(action)
+      action
+    end
+
+    def ensure_supported!(action)
+      if (action & ACTION_MASK) == TRAP && action.anybits?(DATA_MASK) && !Seccomp.supports?(:trapx)
+        raise NotSupportedError, "SCMP_ACT_TRAPX is not available"
+      end
+
       required = API_LEVELS.fetch(action & ACTION_MASK, 1)
-      return action if required == 1 || Seccomp.api_level >= required
+      return if required == 1 || Seccomp.api_level >= required
 
       raise NotSupportedError, "action requires libseccomp API level #{required}"
     end
+    private_class_method :ensure_supported!
 
     # @param value [Integer] action value
     # @return [String] debug representation
