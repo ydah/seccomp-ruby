@@ -333,7 +333,7 @@ module Seccomp
           committed = true
           result
         ensure
-          LowLevel.transaction_reject(@context) if @in_transaction && !committed
+          LowLevel.transaction_reject(@context) if @in_transaction && !committed && !closed?
           @notification_rule = previous_notification_rule unless committed
           @in_transaction = false
         end

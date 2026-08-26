@@ -25,4 +25,16 @@ RSpec.describe "filter transactions" do
       expect { filter.transaction { filter.transaction { nil } } }.to raise_error(ArgumentError)
     end
   end
+
+  it "preserves a block error when the filter is closed" do
+    skip "transaction API unavailable" unless Seccomp.supports?(:transaction)
+
+    filter = Seccomp::Filter.new(:allow)
+    expect do
+      filter.transaction do
+        filter.close
+        raise "original error"
+      end
+    end.to raise_error("original error")
+  end
 end
