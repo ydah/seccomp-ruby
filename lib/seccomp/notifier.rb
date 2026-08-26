@@ -75,6 +75,8 @@ module Seccomp
       ensure_open!
       result = LowLevel.notify_id_valid(@fd, id)
       return true if result.zero?
+
+      ensure_open!
       return false if [-Errno::ENOENT::Errno, -Errno::EINVAL::Errno].include?(result)
 
       check_notification_result!(result, call: "seccomp_notify_id_valid")
@@ -115,6 +117,7 @@ module Seccomp
 
       result, data = LowLevel.notify_receive(@fd)
       if [-Errno::ENOENT::Errno, -Errno::ECANCELED::Errno].include?(result)
+        ensure_open!
         raise NotificationCanceledError.new(
           "seccomp_notify_receive failed: notification was canceled",
           errno: -result, call: "seccomp_notify_receive"
@@ -154,7 +157,7 @@ module Seccomp
     end
 
     def check_notification_result!(result, call:)
-      ensure_open! if result == -Errno::EBADF::Errno
+      ensure_open! if result.negative?
       Error.check!(result, call: call)
     end
 

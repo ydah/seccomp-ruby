@@ -49,9 +49,37 @@ RSpec.describe Seccomp::Notifier do
     notifier = described_class.new(filter, reader.fileno)
     allow(notifier.instance_variable_get(:@io)).to receive(:wait_readable).and_return(true)
     allow(Seccomp::LowLevel).to receive(:notify_receive)
-      .with(reader.fileno).and_return([-Errno::EBADF::Errno, nil])
+      .with(reader.fileno).and_return([-Errno::ECANCELED::Errno, nil])
 
     expect { notifier.receive }.to raise_error(Seccomp::ClosedFilterError)
+  ensure
+    reader&.close
+    writer&.close
+  end
+
+  it "reports a close racing with a response" do
+    reader, writer = IO.pipe
+    filter = instance_double(Seccomp::Filter, notification_receive_lock: Mutex.new)
+    allow(filter).to receive(:closed?).and_return(false, true)
+    notifier = described_class.new(filter, reader.fileno)
+    allow(Seccomp::LowLevel).to receive(:notify_respond)
+      .with(reader.fileno, 1, 0, 0, 0).and_return(-Errno::ECANCELED::Errno)
+
+    expect { notifier.respond(id: 1) }.to raise_error(Seccomp::ClosedFilterError)
+  ensure
+    reader&.close
+    writer&.close
+  end
+
+  it "reports a close racing with notification ID validation" do
+    reader, writer = IO.pipe
+    filter = instance_double(Seccomp::Filter, notification_receive_lock: Mutex.new)
+    allow(filter).to receive(:closed?).and_return(false, true)
+    notifier = described_class.new(filter, reader.fileno)
+    allow(Seccomp::LowLevel).to receive(:notify_id_valid)
+      .with(reader.fileno, 1).and_return(-Errno::EINVAL::Errno)
+
+    expect { notifier.id_valid?(1) }.to raise_error(Seccomp::ClosedFilterError)
   ensure
     reader&.close
     writer&.close

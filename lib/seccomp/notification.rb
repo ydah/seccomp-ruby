@@ -60,6 +60,8 @@ module Seccomp
 
                  errno
                end
+      raise ArgumentError, "errno must not be zero" if number.zero?
+
       respond(error: -number.abs)
     end
 
