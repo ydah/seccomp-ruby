@@ -27,20 +27,34 @@ module Seccomp
     def initialize: (?String?, ?errno: Integer?, ?call: String?) -> void
     def self.check!: (Integer, call: String, ?hint: String?) -> Integer
   end
-  class PermissionError < Error; end
-  class KernelError < Error; end
-  class ArchError < Error; end
-  class ExistsError < Error; end
-  class InvalidArgumentError < Error; end
-  class NotFoundError < Error; end
-  class OutOfMemoryError < Error; end
-  class NotSupportedError < Error; end
-  class ValueRangeError < Error; end
-  class ThreadSyncError < Error; end
-  class UnknownSyscallError < Error; end
-  class ClosedFilterError < Error; end
-  class NotificationError < Error; end
-  class NotificationCanceledError < NotificationError; end
+  class PermissionError < Error
+  end
+  class KernelError < Error
+  end
+  class ArchError < Error
+  end
+  class ExistsError < Error
+  end
+  class InvalidArgumentError < Error
+  end
+  class NotFoundError < Error
+  end
+  class OutOfMemoryError < Error
+  end
+  class NotSupportedError < Error
+  end
+  class ValueRangeError < Error
+  end
+  class ThreadSyncError < Error
+  end
+  class UnknownSyscallError < Error
+  end
+  class ClosedFilterError < Error
+  end
+  class NotificationError < Error
+  end
+  class NotificationCanceledError < NotificationError
+  end
 
   module LowLevel
     NR_SCMP_ERROR: Integer
@@ -49,7 +63,8 @@ module Seccomp
     ADDFD_FLAG_SETFD: Integer
     ADDFD_FLAG_SEND: Integer
 
-    class Context; end
+    class Context
+    end
 
     def self.version: () -> [Integer, Integer, Integer]
     def self.api_get: () -> Integer
