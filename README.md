@@ -89,8 +89,9 @@ libseccomp keeps one notification listener in process-global state. Closing its 
 owning `Filter` closes and resets that listener. A second notification filter is rejected while
 the listener is active; use one notification supervisor per process.
 
-If file descriptor 0 is closed when a filter is loaded, the gem reserves it with `/dev/null` and
-keeps it open after a successful load; closing it afterward could itself be blocked by the filter.
+If file descriptor 0 is closed when a notification filter is loaded, the gem reserves it with
+`/dev/null` and keeps it open after a successful load; closing it afterward could itself be blocked
+by the filter. Filters without notification actions leave file descriptor 0 unchanged.
 
 ## Thread and architecture notes
 

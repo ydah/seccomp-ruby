@@ -9,6 +9,9 @@ typedef struct {
     int loaded;
     int notify_fd;
     int in_transaction;
+    int has_notification;
+    int notification_used;
+    int transaction_has_notification;
 } seccomp_filter_t;
 
 extern VALUE mSeccomp;

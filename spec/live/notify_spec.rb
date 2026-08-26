@@ -250,8 +250,11 @@ RSpec.describe "user notifications", :live do
       close_fd = Fiddle::Function.new(Fiddle::Handle::DEFAULT["close"],
                                       [Fiddle::TYPE_INT], Fiddle::TYPE_INT)
       close_fd.call(0)
+      source = Seccomp::Filter.new(:allow)
+      source.notify(:getppid)
       filter = Seccomp::Filter.new(:allow)
-      filter.notify(:getppid)
+      filter.add_arch(:x86).remove_arch(:native)
+      filter.merge!(source)
       filter.load!
       fd = filter.notifier.instance_variable_get(:@fd)
       filter.close

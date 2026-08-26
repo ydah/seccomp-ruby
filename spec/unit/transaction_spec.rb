@@ -37,4 +37,19 @@ RSpec.describe "filter transactions" do
       end
     end.to raise_error("original error")
   end
+
+  it "rejects merges while a transaction is active" do
+    skip "transaction API unavailable" unless Seccomp.supports?(:transaction)
+
+    destination = Seccomp::Filter.new(:allow)
+    source = Seccomp::Filter.new(:allow)
+    source.add_arch(:x86).remove_arch(:native)
+    destination.transaction do
+      expect { destination.merge!(source) }.to raise_error(Seccomp::InvalidArgumentError)
+    end
+    expect(source).not_to be_closed
+  ensure
+    destination&.close
+    source&.close
+  end
 end

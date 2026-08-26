@@ -118,6 +118,19 @@ RSpec.describe Seccomp::Filter do
     source&.close
   end
 
+  it "requires every filter attribute to match before merging" do
+    destination = described_class.new(:allow)
+    source = described_class.new(:allow)
+    source.add_arch(:x86).remove_arch(:native)
+    destination.bad_arch_action = :trap
+
+    expect { destination.merge!(source) }.to raise_error(Seccomp::InvalidArgumentError)
+    expect(source).not_to be_closed
+  ensure
+    destination&.close
+    source&.close
+  end
+
   it "rejects a non-filter merge source" do
     described_class.open(:allow) do |filter|
       expect { filter.merge!(Object.new) }.to raise_error(TypeError)

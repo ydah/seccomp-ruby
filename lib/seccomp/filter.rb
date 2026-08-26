@@ -92,8 +92,7 @@ module Seccomp
             ensure_notification_tsync_supported!(notification_action: true,
                                                  tsync: tsync? || other.tsync?)
           end
-          Error.check!(LowLevel.merge(@context, other.__send__(:context)),
-                       call: "seccomp_merge", hint: "filters must have disjoint architectures")
+          Error.check!(LowLevel.merge(@context, other.__send__(:context)), call: "seccomp_merge")
           merge_state_from(other)
         end
       end

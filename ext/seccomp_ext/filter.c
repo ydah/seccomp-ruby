@@ -168,15 +168,19 @@ static VALUE
 seccomp_ext_filter_init(VALUE self, VALUE action)
 {
     seccomp_filter_t *filter;
+    uint32_t action_value = seccomp_ext_num_to_uint32(action, "action");
     VALUE object;
 
     (void)self;
     object = TypedData_Make_Struct(cSeccompContext, seccomp_filter_t,
                                    &seccomp_filter_type, filter);
-    filter->ctx = seccomp_init(seccomp_ext_num_to_uint32(action, "action"));
+    filter->ctx = seccomp_init(action_value);
     filter->loaded = 0;
     filter->notify_fd = -1;
     filter->in_transaction = 0;
+    filter->has_notification = action_value == SCMP_ACT_NOTIFY;
+    filter->notification_used = filter->has_notification;
+    filter->transaction_has_notification = 0;
     if (filter->ctx == NULL)
         rb_raise(rb_path2class("Seccomp::OutOfMemoryError"), "seccomp_init failed");
     return object;
@@ -211,13 +215,57 @@ static VALUE
 seccomp_ext_filter_reset(VALUE self, VALUE object, VALUE action)
 {
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+    uint32_t action_value = seccomp_ext_num_to_uint32(action, "action");
     int rc;
 
     (void)self;
-    rc = seccomp_reset(filter->ctx, seccomp_ext_num_to_uint32(action, "action"));
-    if (rc == 0)
+    rc = seccomp_reset(filter->ctx, action_value);
+    if (rc == 0) {
         filter->in_transaction = 0;
+        filter->has_notification = action_value == SCMP_ACT_NOTIFY;
+        filter->notification_used = filter->has_notification;
+    }
     return INT2NUM(rc);
+}
+
+static int
+seccomp_ext_filter_attributes_match(scmp_filter_ctx destination, scmp_filter_ctx source)
+{
+    static const enum scmp_filter_attr attributes[] = {
+        SCMP_FLTATR_ACT_DEFAULT,
+        SCMP_FLTATR_ACT_BADARCH,
+        SCMP_FLTATR_CTL_NNP,
+        SCMP_FLTATR_CTL_TSYNC,
+        SCMP_FLTATR_API_TSKIP,
+        SCMP_FLTATR_CTL_LOG,
+        SCMP_FLTATR_CTL_SSB,
+#ifdef HAVE_CONST_SCMP_FLTATR_CTL_OPTIMIZE
+        SCMP_FLTATR_CTL_OPTIMIZE,
+#endif
+#ifdef HAVE_CONST_SCMP_FLTATR_API_SYSRAWRC
+        SCMP_FLTATR_API_SYSRAWRC,
+#endif
+#ifdef HAVE_CONST_SCMP_FLTATR_CTL_WAITKILL
+        SCMP_FLTATR_CTL_WAITKILL,
+#endif
+    };
+    size_t index;
+
+    for (index = 0; index < sizeof(attributes) / sizeof(attributes[0]); index++) {
+        uint32_t destination_value;
+        uint32_t source_value;
+        int rc;
+
+        rc = seccomp_attr_get(destination, attributes[index], &destination_value);
+        if (rc < 0)
+            return rc;
+        rc = seccomp_attr_get(source, attributes[index], &source_value);
+        if (rc < 0)
+            return rc;
+        if (destination_value != source_value)
+            return -EINVAL;
+    }
+    return 0;
 }
 
 static VALUE
@@ -225,14 +273,25 @@ seccomp_ext_filter_merge(VALUE self, VALUE destination, VALUE source)
 {
     seccomp_filter_t *dst = seccomp_ext_filter_check(destination);
     seccomp_filter_t *src = seccomp_ext_filter_check(source);
+    int reverse;
     int rc;
 
     (void)self;
     if (dst == src)
         return INT2NUM(-EINVAL);
-    rc = seccomp_merge(dst->ctx, src->ctx);
+    if (dst->in_transaction || src->in_transaction)
+        return INT2NUM(-EINVAL);
+    rc = seccomp_ext_filter_attributes_match(dst->ctx, src->ctx);
+    if (rc < 0)
+        return INT2NUM(rc);
+    reverse = !dst->notification_used && src->notification_used;
+    rc = reverse ? seccomp_merge(src->ctx, dst->ctx) : seccomp_merge(dst->ctx, src->ctx);
     if (rc == 0) {
+        if (reverse)
+            dst->ctx = src->ctx;
         dst->loaded = dst->loaded || src->loaded;
+        dst->has_notification = dst->has_notification || src->has_notification;
+        dst->notification_used = dst->notification_used || src->notification_used;
         if (src->notify_fd >= 0) {
             if (dst->notify_fd < 0)
                 dst->notify_fd = src->notify_fd;
@@ -240,6 +299,8 @@ seccomp_ext_filter_merge(VALUE self, VALUE destination, VALUE source)
         }
         src->loaded = 0;
         src->in_transaction = 0;
+        src->has_notification = 0;
+        src->notification_used = 0;
         src->ctx = NULL;
     }
     return INT2NUM(rc);
@@ -337,17 +398,22 @@ seccomp_ext_filter_rule_add_common(VALUE object, VALUE action, VALUE syscall,
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
     struct scmp_arg_cmp args[6];
     unsigned int count;
+    uint32_t action_value = seccomp_ext_num_to_uint32(action, "action");
     int rc;
 
     seccomp_ext_filter_comparisons(comparisons, args, &count);
     if (exact) {
         rc = seccomp_rule_add_exact_array(filter->ctx,
-                                          seccomp_ext_num_to_uint32(action, "action"),
+                                          action_value,
                                           seccomp_ext_num_to_int(syscall, "syscall"), count, args);
     } else {
         rc = seccomp_rule_add_array(filter->ctx,
-                                    seccomp_ext_num_to_uint32(action, "action"),
+                                    action_value,
                                     seccomp_ext_num_to_int(syscall, "syscall"), count, args);
+    }
+    if (rc == 0 && action_value == SCMP_ACT_NOTIFY) {
+        filter->has_notification = 1;
+        filter->notification_used = 1;
     }
     return INT2NUM(rc);
 }
@@ -471,19 +537,22 @@ seccomp_ext_filter_load(VALUE self, VALUE object)
     int reserved_fd = -1;
 
     (void)self;
-    if (fcntl(STDIN_FILENO, F_GETFD) < 0 && errno == EBADF)
+    if (filter->notification_used && fcntl(STDIN_FILENO, F_GETFD) < 0 && errno == EBADF)
         reserved_fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
     notify_fd_before = seccomp_notify_fd(filter->ctx);
     rb_thread_call_without_gvl(seccomp_ext_load_without_gvl, &args, RUBY_UBF_IO, NULL);
-    if (reserved_fd >= 0 && args.rc < 0)
-        close(reserved_fd);
     if (args.rc == 0) {
-        /* Keep fd 0 reserved: close(2) may now be filtered by this load. */
         filter->loaded = 1;
         notify_fd_after = seccomp_notify_fd(filter->ctx);
-        if (notify_fd_after >= 0 && notify_fd_after != notify_fd_before)
+        if (notify_fd_after >= 0 && notify_fd_after != notify_fd_before) {
             filter->notify_fd = notify_fd_after;
+            if (!filter->has_notification)
+                seccomp_ext_filter_close_notify_fd(filter);
+        }
     }
+    /* Keep fd 0 only when close(2) may now be filtered by this load. */
+    if (reserved_fd >= 0 && (args.rc < 0 || !filter->has_notification))
+        close(reserved_fd);
     return INT2NUM(args.rc);
 }
 
@@ -506,8 +575,10 @@ seccomp_ext_filter_transaction_start(VALUE self, VALUE object)
 
     (void)self;
     rc = seccomp_transaction_start(filter->ctx);
-    if (rc == 0)
+    if (rc == 0) {
         filter->in_transaction = 1;
+        filter->transaction_has_notification = filter->has_notification;
+    }
     return INT2NUM(rc);
 #else
     (void)self;
@@ -544,6 +615,8 @@ seccomp_ext_filter_transaction_reject(VALUE self, VALUE object)
 #ifdef HAVE_SECCOMP_TRANSACTION_REJECT
     (void)self;
     seccomp_transaction_reject(filter->ctx);
+    if (filter->in_transaction)
+        filter->has_notification = filter->transaction_has_notification;
     filter->in_transaction = 0;
     return INT2NUM(0);
 #else

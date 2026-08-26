@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "fiddle"
+require "fcntl"
 
 RSpec.describe "loaded filters", :live do
   include ForkHelper
@@ -121,5 +122,65 @@ RSpec.describe "loaded filters", :live do
 
     expect(status).to be_success
     expect(Marshal.load(payload)).to eq([:ok, true])
+  end
+
+  it "leaves file descriptor zero closed without notification rules" do
+    payload, status = in_sandbox do
+      close_fd = Fiddle::Function.new(Fiddle::Handle::DEFAULT["close"],
+                                      [Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      fcntl = Fiddle::Function.new(Fiddle::Handle::DEFAULT["fcntl"],
+                                   [Fiddle::TYPE_INT, Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+
+      close_fd.call(0)
+      Seccomp::Filter.open(:allow, &:load!)
+      plain = fcntl.call(0, Fcntl::F_GETFD)
+
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.reset
+      filter.load!
+      reset = fcntl.call(0, Fcntl::F_GETFD)
+      filter.close
+      [plain, reset]
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, [-1, -1]])
+  end
+
+  it "restores notification state after a rejected transaction" do
+    skip "transaction API unavailable" unless Seccomp.supports?(:transaction)
+
+    payload, status = in_sandbox do
+      close_fd = Fiddle::Function.new(Fiddle::Handle::DEFAULT["close"],
+                                      [Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      fcntl = Fiddle::Function.new(Fiddle::Handle::DEFAULT["fcntl"],
+                                   [Fiddle::TYPE_INT, Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      filter = Seccomp::Filter.new(:allow)
+      begin
+        filter.transaction do
+          filter.notify(:getppid)
+          raise "rollback"
+        end
+      rescue RuntimeError
+        nil
+      end
+      close_fd.call(0)
+      filter.load!
+      descriptor_zero = fcntl.call(0, Fcntl::F_GETFD)
+      filter.close
+
+      notification_filter = Seccomp::Filter.new(:allow)
+      notification_filter.notify(:getppid)
+      notification_filter.load!
+      listener = notification_filter.notifier.instance_variable_get(:@fd)
+      notification_filter.close
+      [descriptor_zero, listener]
+    end
+
+    expect(status).to be_success
+    descriptor_zero, listener = Marshal.load(payload).last
+    expect(descriptor_zero).to eq(-1)
+    expect(listener).to be_positive
   end
 end
