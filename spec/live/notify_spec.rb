@@ -238,6 +238,26 @@ RSpec.describe "user notifications", :live do
     expect(Marshal.load(payload)).to eq([:ok, true])
   end
 
+  it "unblocks a receiver when its filter closes" do
+    payload, status = in_sandbox do
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.load!
+      notifier = filter.notifier
+      receiver = Thread.new do
+        notifier.receive
+      rescue Seccomp::ClosedFilterError
+        :closed
+      end
+      sleep 0.05
+      filter.close
+      receiver.join(1) ? receiver.value : :blocked
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq(%i[ok closed])
+  end
+
   it "normalizes errno signs when denying" do
     payload, status = in_sandbox do
       result, = with_notification { |notification| notification.deny(Errno::EPERM) }

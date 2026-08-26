@@ -7,6 +7,10 @@ module Seccomp
   class Notifier
     include Enumerable
 
+    # ponytail: bounded polling avoids a native wakeup channel; replace only if idle cost matters.
+    CLOSE_POLL_INTERVAL = 0.1
+    private_constant :CLOSE_POLL_INTERVAL
+
     # @param filter [Filter] loaded owner filter
     # @param fd [Integer] notification listener descriptor
     # @return [void]
@@ -19,11 +23,13 @@ module Seccomp
 
     # @param timeout [Numeric, nil] seconds to wait
     # @return [Notification, nil] request or nil on timeout
+    # @raise [ClosedFilterError] if the owning filter closes
     # @raise [NotificationCanceledError] if the target exits
     # @example `notifier.receive(timeout: 1)`
     def receive(timeout: nil)
+      return nil unless wait_readable(timeout)
+
       ensure_open!
-      return nil unless @io.wait_readable(timeout)
 
       result, data = LowLevel.notify_receive(@fd)
       if [-Errno::ENOENT::Errno, -Errno::ECANCELED::Errno].include?(result)
@@ -105,6 +111,25 @@ module Seccomp
     end
 
     private
+
+    def wait_readable(timeout)
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout if timeout
+      remaining = timeout
+      loop do
+        ensure_open!
+        return true if @io.wait_readable(poll_timeout(remaining))
+
+        remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC) if deadline
+        return false if remaining && remaining <= 0
+      end
+    rescue Errno::EBADF
+      ensure_open!
+      raise
+    end
+
+    def poll_timeout(remaining)
+      [remaining || CLOSE_POLL_INTERVAL, CLOSE_POLL_INTERVAL].min
+    end
 
     def ensure_open!
       raise ClosedFilterError, "notification filter is closed" if closed?

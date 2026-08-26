@@ -1,6 +1,16 @@
 # frozen_string_literal: true
 
 RSpec.describe Seccomp::Notifier do
+  it "returns nil when no notification is ready before the timeout" do
+    reader, writer = IO.pipe
+    filter = instance_double(Seccomp::Filter, closed?: false)
+
+    expect(described_class.new(filter, reader.fileno).receive(timeout: 0)).to be_nil
+  ensure
+    reader&.close
+    writer&.close
+  end
+
   it "validates the descriptor before allocating a request" do
     expect { Seccomp::LowLevel.notify_receive(Object.new) }.to raise_error(TypeError)
   end
