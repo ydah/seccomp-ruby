@@ -21,6 +21,7 @@ module Seccomp
       super()
       @default_action = Action.resolve(default_action)
       @notification_rule = @default_action == Action::NOTIFY
+      @listener_active = false
       @context = LowLevel.init(@default_action)
     end
 
@@ -43,7 +44,13 @@ module Seccomp
     # @return [nil]
     # @example `filter.close`
     def close
-      NOTIFICATION_MONITOR.synchronize { synchronize { LowLevel.release(@context) } }
+      NOTIFICATION_MONITOR.synchronize do
+        synchronize do
+          LowLevel.release(@context)
+          @listener_active = false
+          nil
+        end
+      end
     end
 
     # @return [Boolean] whether native resources were released
@@ -81,13 +88,13 @@ module Seccomp
         second.synchronize do
           notification_rule = @notification_rule ||
                               other.instance_variable_get(:@notification_rule)
-          ensure_notification_tsync_supported!(
-            notification_action: notification_rule,
-            tsync: tsync? || other.tsync?
-          )
+          if notification_rule
+            ensure_notification_tsync_supported!(notification_action: true,
+                                                 tsync: tsync? || other.tsync?)
+          end
           Error.check!(LowLevel.merge(@context, other.__send__(:context)),
                        call: "seccomp_merge", hint: "filters must have disjoint architectures")
-          @notification_rule ||= other.instance_variable_get(:@notification_rule)
+          merge_state_from(other)
         end
       end
       self
@@ -295,6 +302,7 @@ module Seccomp
           end
 
           Error.check!(LowLevel.load(@context), call: "seccomp_load")
+          @listener_active ||= @notification_rule
         end
       end
       nil
@@ -339,7 +347,9 @@ module Seccomp
       NOTIFICATION_MONITOR.synchronize do
         synchronize do
           raise NotificationError, "filter has not been loaded" unless loaded?
-          raise NotificationError, "filter has no notification action" unless notification_action?
+          unless @listener_active
+            raise NotificationError, "filter has no active notification listener"
+          end
 
           fd = LowLevel.notify_fd(@context)
           if fd.negative?
@@ -384,14 +394,17 @@ module Seccomp
       nil
     end
 
-    def notification_action?
-      @notification_rule
+    def notification_action? = @notification_rule
+
+    def merge_state_from(other)
+      @notification_rule ||= other.instance_variable_get(:@notification_rule)
+      @listener_active ||= other.instance_variable_get(:@listener_active)
+      other.instance_variable_set(:@listener_active, false)
     end
 
-    def ensure_notification_tsync_supported!(
-      notification_action: notification_action?, tsync: tsync?
-    )
-      return unless notification_action && tsync && Seccomp.api_level < 6
+    def ensure_notification_tsync_supported!(notification_action: notification_action?, tsync: nil)
+      return unless notification_action
+      return unless (tsync.nil? ? tsync? : tsync) && Seccomp.api_level < 6
 
       raise NotSupportedError, "tsync with notifications requires libseccomp API level 6"
     end

@@ -93,6 +93,14 @@ RSpec.describe "user notifications", :live do
       notifier = filter.notifier
       io = notifier.instance_variable_get(:@io)
       filter.reset
+      replacement = filter.notifier
+      supervisor = Thread.new do
+        notification = replacement.receive(timeout: 2)
+        notification.allow(987)
+      end
+      response = getppid.call
+      supervisor.value
+      loaded = filter.loaded?
       before_close = io.fcntl(Fcntl::F_GETFD)
       filter.close
       begin
@@ -101,11 +109,13 @@ RSpec.describe "user notifications", :live do
       rescue Errno::EBADF
         after_close = :closed
       end
-      [before_close, after_close]
+      [loaded, response, before_close, after_close]
     end
 
     expect(status).to be_success
-    before_close, after_close = Marshal.load(payload).last
+    loaded, response, before_close, after_close = Marshal.load(payload).last
+    expect(loaded).to be(true)
+    expect(response).to eq(987)
     expect(before_close).to be >= 0
     expect(after_close).to eq(:closed)
   end
@@ -150,6 +160,29 @@ RSpec.describe "user notifications", :live do
 
     expect(status).to be_success
     expect(Marshal.load(payload)).to eq([:ok, [true, true, 321, nil]])
+  end
+
+  it "transfers a loaded listener when filters merge" do
+    payload, status = in_sandbox do
+      source = Seccomp::Filter.new(:allow)
+      source.notify(:getppid)
+      source.load!
+      destination = Seccomp::Filter.new(:allow)
+      destination.add_arch(:x86).remove_arch(:native)
+      destination.merge!(source)
+      source.close
+
+      supervisor = Thread.new do
+        notification = destination.notifier.receive(timeout: 2)
+        notification.allow(654)
+      end
+      result = [destination.loaded?, getppid.call, supervisor.value]
+      destination.close
+      result
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, [true, 654, nil]])
   end
 
   it "serializes competing notification loads" do

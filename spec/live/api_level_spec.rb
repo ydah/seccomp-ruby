@@ -7,6 +7,9 @@ RSpec.describe "runtime API levels", :live do
     payload, status = in_sandbox do
       Seccomp.api_level = 1
       filter = Seccomp::Filter.new(:allow)
+      source = Seccomp::Filter.new(:allow)
+      source.add_arch(:x86).remove_arch(:native)
+      filter.reset(:allow).merge!(source).load!
       checks = [
         -> { Seccomp::Filter.new(:kill_process) },
         -> { filter.tsync = true },
@@ -22,11 +25,12 @@ RSpec.describe "runtime API levels", :live do
       rescue Seccomp::NotSupportedError
         true
       end
-      [rejected, Seccomp.supports?(:notify), Seccomp.supports?(:notify_addfd)]
+      [filter.loaded?, source.closed?, rejected,
+       Seccomp.supports?(:notify), Seccomp.supports?(:notify_addfd)]
     end
 
     expect(status).to be_success
-    expect(Marshal.load(payload)).to eq([:ok, [true, false, false]])
+    expect(Marshal.load(payload)).to eq([:ok, [true, true, true, false, false]])
   end
 
   it "rejects combining tsync and notifications below API level 6" do

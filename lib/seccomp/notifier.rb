@@ -26,8 +26,11 @@ module Seccomp
       return nil unless @io.wait_readable(timeout)
 
       result, data = LowLevel.notify_receive(@fd)
-      if result == -Errno::ENOENT::Errno
-        raise NotificationCanceledError, "notification target exited"
+      if [-Errno::ENOENT::Errno, -Errno::ECANCELED::Errno].include?(result)
+        raise NotificationCanceledError.new(
+          "seccomp_notify_receive failed: notification was canceled",
+          errno: -result, call: "seccomp_notify_receive"
+        )
       end
 
       Error.check!(result, call: "seccomp_notify_receive")

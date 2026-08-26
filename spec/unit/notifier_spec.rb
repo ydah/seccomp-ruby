@@ -5,6 +5,23 @@ RSpec.describe Seccomp::Notifier do
     expect { Seccomp::LowLevel.notify_receive(Object.new) }.to raise_error(TypeError)
   end
 
+  it "maps libseccomp's canceled receive result to a notification error" do
+    reader, writer = IO.pipe
+    filter = instance_double(Seccomp::Filter, closed?: false)
+    notifier = described_class.new(filter, reader.fileno)
+    allow(notifier.instance_variable_get(:@io)).to receive(:wait_readable).and_return(true)
+    allow(Seccomp::LowLevel).to receive(:notify_receive)
+      .with(reader.fileno).and_return([-Errno::ECANCELED::Errno, nil])
+
+    expect { notifier.receive }.to raise_error(Seccomp::NotificationCanceledError) do |error|
+      expect(error.errno).to eq(Errno::ECANCELED::Errno)
+      expect(error.call).to eq("seccomp_notify_receive")
+    end
+  ensure
+    reader&.close
+    writer&.close
+  end
+
   it "rejects operations after its filter is closed" do
     reader, writer = IO.pipe
     filter = Seccomp::Filter.new(:allow)

@@ -3,10 +3,18 @@
 RSpec.describe Seccomp::Filter do
   it "closes idempotently and rejects later operations" do
     filter = described_class.new(:allow)
+    context = filter.__send__(:context)
     expect(filter.close).to be_nil
     expect(filter.close).to be_nil
     expect(filter).to be_closed
     expect { filter.reset }.to raise_error(Seccomp::ClosedFilterError)
+    operations = %i[
+      export_bpf_mem precompute transaction_start transaction_commit transaction_reject
+    ]
+    operations.each do |operation|
+      expect { Seccomp::LowLevel.public_send(operation, context) }
+        .to raise_error(Seccomp::ClosedFilterError)
+    end
   end
 
   it "closes filters opened with a block" do

@@ -204,10 +204,8 @@ seccomp_ext_filter_reset(VALUE self, VALUE object, VALUE action)
 
     (void)self;
     rc = seccomp_reset(filter->ctx, seccomp_ext_num_to_uint32(action, "action"));
-    if (rc == 0) {
-        filter->loaded = 0;
+    if (rc == 0)
         filter->in_transaction = 0;
-    }
     return INT2NUM(rc);
 }
 
@@ -222,8 +220,17 @@ seccomp_ext_filter_merge(VALUE self, VALUE destination, VALUE source)
     if (dst == src)
         return INT2NUM(-EINVAL);
     rc = seccomp_merge(dst->ctx, src->ctx);
-    if (rc == 0)
+    if (rc == 0) {
+        dst->loaded = dst->loaded || src->loaded;
+        if (src->notify_fd >= 0) {
+            if (dst->notify_fd < 0)
+                dst->notify_fd = src->notify_fd;
+            src->notify_fd = -1;
+        }
+        src->loaded = 0;
+        src->in_transaction = 0;
         src->ctx = NULL;
+    }
     return INT2NUM(rc);
 }
 
@@ -397,8 +404,9 @@ seccomp_ext_filter_export_bpf(VALUE self, VALUE object, VALUE fd)
 static VALUE
 seccomp_ext_filter_export_bpf_mem(VALUE self, VALUE object)
 {
-#ifdef HAVE_SECCOMP_EXPORT_BPF_MEM
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+#ifdef HAVE_SECCOMP_EXPORT_BPF_MEM
     struct seccomp_bpf_mem_args args = {
         .ctx = filter->ctx,
         .buffer = NULL,
@@ -417,7 +425,7 @@ seccomp_ext_filter_export_bpf_mem(VALUE self, VALUE object)
                      seccomp_ext_export_bpf_mem_free, (VALUE)&args);
 #else
     (void)self;
-    (void)object;
+    (void)filter;
     rb_raise(rb_path2class("Seccomp::NotSupportedError"),
              "seccomp_export_bpf_mem is not available in this libseccomp build");
 #endif
@@ -426,8 +434,9 @@ seccomp_ext_filter_export_bpf_mem(VALUE self, VALUE object)
 static VALUE
 seccomp_ext_filter_precompute(VALUE self, VALUE object)
 {
-#ifdef HAVE_SECCOMP_PRECOMPUTE
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+#ifdef HAVE_SECCOMP_PRECOMPUTE
     struct seccomp_precompute_args args = {.ctx = filter->ctx, .rc = 0};
 
     (void)self;
@@ -435,7 +444,7 @@ seccomp_ext_filter_precompute(VALUE self, VALUE object)
     return INT2NUM(args.rc);
 #else
     (void)self;
-    (void)object;
+    (void)filter;
     rb_raise(rb_path2class("Seccomp::NotSupportedError"),
              "seccomp_precompute is not available in this libseccomp build");
 #endif
@@ -473,8 +482,9 @@ seccomp_ext_filter_loaded(VALUE self, VALUE object)
 static VALUE
 seccomp_ext_filter_transaction_start(VALUE self, VALUE object)
 {
-#ifdef HAVE_SECCOMP_TRANSACTION_START
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+#ifdef HAVE_SECCOMP_TRANSACTION_START
     int rc;
 
     (void)self;
@@ -484,7 +494,7 @@ seccomp_ext_filter_transaction_start(VALUE self, VALUE object)
     return INT2NUM(rc);
 #else
     (void)self;
-    (void)object;
+    (void)filter;
     rb_raise(rb_path2class("Seccomp::NotSupportedError"), "transactions unavailable");
 #endif
 }
@@ -492,8 +502,9 @@ seccomp_ext_filter_transaction_start(VALUE self, VALUE object)
 static VALUE
 seccomp_ext_filter_transaction_commit(VALUE self, VALUE object)
 {
-#ifdef HAVE_SECCOMP_TRANSACTION_COMMIT
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
+
+#ifdef HAVE_SECCOMP_TRANSACTION_COMMIT
     int rc;
 
     (void)self;
@@ -503,7 +514,7 @@ seccomp_ext_filter_transaction_commit(VALUE self, VALUE object)
     return INT2NUM(rc);
 #else
     (void)self;
-    (void)object;
+    (void)filter;
     rb_raise(rb_path2class("Seccomp::NotSupportedError"), "transactions unavailable");
 #endif
 }
@@ -511,16 +522,16 @@ seccomp_ext_filter_transaction_commit(VALUE self, VALUE object)
 static VALUE
 seccomp_ext_filter_transaction_reject(VALUE self, VALUE object)
 {
-#ifdef HAVE_SECCOMP_TRANSACTION_REJECT
     seccomp_filter_t *filter = seccomp_ext_filter_check(object);
 
+#ifdef HAVE_SECCOMP_TRANSACTION_REJECT
     (void)self;
     seccomp_transaction_reject(filter->ctx);
     filter->in_transaction = 0;
     return INT2NUM(0);
 #else
     (void)self;
-    (void)object;
+    (void)filter;
     rb_raise(rb_path2class("Seccomp::NotSupportedError"), "transactions unavailable");
 #endif
 }
