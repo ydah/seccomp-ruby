@@ -220,6 +220,48 @@ RSpec.describe "user notifications", :live do
     expect(Marshal.load(payload)).to eq([:ok, %i[loaded rejected]])
   end
 
+  it "loads a prepared notification filter after its competitor closes" do
+    payload, status = in_sandbox do
+      owner = Seccomp::Filter.new(:allow)
+      owner.notify(:getppid)
+      owner.load!
+      competitor = Seccomp::Filter.new(:allow)
+      competitor.notify(:getppid)
+
+      rejected = begin
+        competitor.load!
+        false
+      rescue Seccomp::NotificationError
+        true
+      end
+      owner.close
+      competitor.load!
+      notifier = competitor.notifier
+      competitor.close
+      [rejected, notifier.closed?]
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload)).to eq([:ok, [true, true]])
+  end
+
+  it "loads a listener when file descriptor zero is available" do
+    payload, status = in_sandbox do
+      close_fd = Fiddle::Function.new(Fiddle::Handle::DEFAULT["close"],
+                                      [Fiddle::TYPE_INT], Fiddle::TYPE_INT)
+      close_fd.call(0)
+      filter = Seccomp::Filter.new(:allow)
+      filter.notify(:getppid)
+      filter.load!
+      fd = filter.notifier.instance_variable_get(:@fd)
+      filter.close
+      fd
+    end
+
+    expect(status).to be_success
+    expect(Marshal.load(payload).last).to be_positive
+  end
+
   it "interrupts a blocked low-level receive" do
     payload, status = in_sandbox do
       filter = Seccomp::Filter.new(:allow)

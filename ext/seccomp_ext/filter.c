@@ -1,5 +1,6 @@
 #include "seccomp_ext.h"
 #include <errno.h>
+#include <fcntl.h>
 #include <ruby/thread.h>
 #include <unistd.h>
 
@@ -105,11 +106,21 @@ seccomp_ext_precompute_without_gvl(void *pointer)
 static void
 seccomp_ext_filter_close_notify_fd(seccomp_filter_t *filter)
 {
+    scmp_filter_ctx probe;
+    unsigned int api_level;
+
     if (filter->notify_fd < 0)
         return;
 
-    /* libseccomp owns the process-global listener and clears it on a global reset. */
+    /* A global reset clears feature flags and the syscall number, but not the API cache. */
+    api_level = seccomp_api_get();
     seccomp_reset(NULL, SCMP_ACT_ALLOW);
+    /* Reprobe the syscall number before restoring the cached feature flags. */
+    probe = seccomp_init(SCMP_ACT_NOTIFY);
+    if (probe != NULL) {
+        seccomp_release(probe);
+        seccomp_api_set(api_level);
+    }
     filter->notify_fd = -1;
 }
 
@@ -457,10 +468,15 @@ seccomp_ext_filter_load(VALUE self, VALUE object)
     struct seccomp_load_args args = {.ctx = filter->ctx, .rc = 0};
     int notify_fd_before;
     int notify_fd_after;
+    int reserved_fd = -1;
 
     (void)self;
+    if (fcntl(STDIN_FILENO, F_GETFD) < 0 && errno == EBADF)
+        reserved_fd = open("/dev/null", O_RDONLY);
     notify_fd_before = seccomp_notify_fd(filter->ctx);
     rb_thread_call_without_gvl(seccomp_ext_load_without_gvl, &args, RUBY_UBF_IO, NULL);
+    if (reserved_fd >= 0)
+        close(reserved_fd);
     if (args.rc == 0) {
         filter->loaded = 1;
         notify_fd_after = seccomp_notify_fd(filter->ctx);
