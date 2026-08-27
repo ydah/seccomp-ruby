@@ -118,14 +118,57 @@ RSpec.describe Seccomp::Filter do
     source&.close
   end
 
-  it "requires every filter attribute to match before merging" do
+  it "preserves destination attributes when source attributes differ" do
     destination = described_class.new(:allow)
     source = described_class.new(:allow)
     source.add_arch(:x86).remove_arch(:native)
     destination.bad_arch_action = :trap
 
-    expect { destination.merge!(source) }.to raise_error(Seccomp::InvalidArgumentError)
-    expect(source).not_to be_closed
+    destination.merge!(source)
+
+    expect(destination.bad_arch_action).to eq(Seccomp::Action::TRAP)
+    expect(source).to be_closed
+  ensure
+    destination&.close
+    source&.close
+  end
+
+  it "preserves destination attributes when merging a notification source" do
+    destination = described_class.new(:allow)
+    source = described_class.new(:allow)
+    source.add_arch(:x86).remove_arch(:native)
+    source.notify(:getppid)
+    attributes = {
+      Seccomp::FilterAttr::ACT_BADARCH => Seccomp::Action::TRAP,
+      Seccomp::FilterAttr::API_TSKIP => 1,
+      Seccomp::FilterAttr::CTL_OPTIMIZE => 2,
+      Seccomp::FilterAttr::API_SYSRAWRC => 1
+    }
+    attributes[Seccomp::FilterAttr::CTL_LOG] = 1 if Seccomp.api_level >= 3
+    attributes[Seccomp::FilterAttr::CTL_SSB] = 1 if Seccomp.api_level >= 4
+    if Seccomp::FilterAttr.const_defined?(:CTL_WAITKILL) && Seccomp.api_level >= 7
+      attributes[Seccomp::FilterAttr::CTL_WAITKILL] = 1
+    end
+    attributes.each { |attribute, value| destination[attribute] = value }
+
+    destination.merge!(source)
+
+    attributes.each { |attribute, value| expect(destination[attribute]).to eq(value) }
+    expect(source).to be_closed
+  ensure
+    destination&.close
+    source&.close
+  end
+
+  it "restores notification source attributes after a failed merge" do
+    destination = described_class.new(:allow)
+    source = described_class.new(:allow)
+    source.notify(:getppid)
+    destination.bad_arch_action = :trap
+    source_action = source.bad_arch_action
+
+    expect { destination.merge!(source) }.to raise_error(Seccomp::ExistsError)
+    expect(source.bad_arch_action).to eq(source_action)
   ensure
     destination&.close
     source&.close

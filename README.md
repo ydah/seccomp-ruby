@@ -89,6 +89,13 @@ libseccomp keeps one notification listener in process-global state. Closing its 
 owning `Filter` closes and resets that listener. A second notification filter is rejected while
 the listener is active; use one notification supervisor per process.
 
+> [!WARNING]
+> A loaded notification filter must allow `close(2)` while its listener is being released. A rule
+> that denies or kills `close(2)` can leave the listener open, and a notification rule for
+> `close(2)` requires a supervisor to answer during cleanup. This cannot be repaired after the
+> irreversible filter is loaded; keep the supervisor running or end the sandbox with
+> `Process.exit!`.
+
 If file descriptor 0 is closed when a notification filter is loaded, the gem reserves it with
 `/dev/null` and keeps it open after a successful load; closing it afterward could itself be blocked
 by the irreversible filter. Filters without notification actions leave file descriptor 0 unchanged.

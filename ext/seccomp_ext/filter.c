@@ -231,13 +231,11 @@ seccomp_ext_filter_reset(VALUE self, VALUE object, VALUE action)
 }
 
 static int
-seccomp_ext_filter_attributes_match(scmp_filter_ctx destination, scmp_filter_ctx source)
+seccomp_ext_filter_merge_reverse(scmp_filter_ctx destination, scmp_filter_ctx source)
 {
+    /* Preserve destination-only attributes while working around lost NOTIFY state in 2.5/2.6. */
     static const enum scmp_filter_attr attributes[] = {
-        SCMP_FLTATR_ACT_DEFAULT,
         SCMP_FLTATR_ACT_BADARCH,
-        SCMP_FLTATR_CTL_NNP,
-        SCMP_FLTATR_CTL_TSYNC,
         SCMP_FLTATR_API_TSKIP,
         SCMP_FLTATR_CTL_LOG,
         SCMP_FLTATR_CTL_SSB,
@@ -251,23 +249,41 @@ seccomp_ext_filter_attributes_match(scmp_filter_ctx destination, scmp_filter_ctx
         SCMP_FLTATR_CTL_WAITKILL,
 #endif
     };
+    uint32_t destination_values[sizeof(attributes) / sizeof(attributes[0])];
+    uint32_t source_values[sizeof(attributes) / sizeof(attributes[0])];
     size_t index;
+    int merge_rc;
+    int rc;
 
     for (index = 0; index < sizeof(attributes) / sizeof(attributes[0]); index++) {
-        uint32_t destination_value;
-        uint32_t source_value;
-        int rc;
-
-        rc = seccomp_attr_get(destination, attributes[index], &destination_value);
+        rc = seccomp_attr_get(destination, attributes[index], &destination_values[index]);
         if (rc < 0)
             return rc;
-        rc = seccomp_attr_get(source, attributes[index], &source_value);
+        rc = seccomp_attr_get(source, attributes[index], &source_values[index]);
         if (rc < 0)
             return rc;
-        if (destination_value != source_value)
-            return -EINVAL;
     }
-    return 0;
+
+    for (index = 0; index < sizeof(attributes) / sizeof(attributes[0]); index++) {
+        if (destination_values[index] == source_values[index])
+            continue;
+        rc = seccomp_attr_set(source, attributes[index], destination_values[index]);
+        if (rc < 0)
+            goto restore;
+    }
+
+    merge_rc = seccomp_merge(source, destination);
+    if (merge_rc == 0)
+        return 0;
+    rc = merge_rc;
+
+restore:
+    while (index > 0) {
+        index--;
+        if (destination_values[index] != source_values[index])
+            (void)seccomp_attr_set(source, attributes[index], source_values[index]);
+    }
+    return rc;
 }
 
 static VALUE
@@ -283,11 +299,9 @@ seccomp_ext_filter_merge(VALUE self, VALUE destination, VALUE source)
         return INT2NUM(-EINVAL);
     if (dst->in_transaction || src->in_transaction)
         return INT2NUM(-EINVAL);
-    rc = seccomp_ext_filter_attributes_match(dst->ctx, src->ctx);
-    if (rc < 0)
-        return INT2NUM(rc);
     reverse = !dst->notification_used && src->notification_used;
-    rc = reverse ? seccomp_merge(src->ctx, dst->ctx) : seccomp_merge(dst->ctx, src->ctx);
+    rc = reverse ? seccomp_ext_filter_merge_reverse(dst->ctx, src->ctx)
+                 : seccomp_merge(dst->ctx, src->ctx);
     if (rc == 0) {
         if (reverse)
             dst->ctx = src->ctx;
