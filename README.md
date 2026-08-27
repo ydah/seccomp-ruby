@@ -1,7 +1,28 @@
-# seccomp-ruby
+<h1 align="center">seccomp-ruby</h1>
 
-Native CRuby bindings for [libseccomp](https://github.com/seccomp/libseccomp). The gem exposes
-the C API through `Seccomp::LowLevel` and a Ruby-friendly filter, argument DSL, transaction, and
+<p align="center">
+  <strong>Native CRuby bindings for libseccomp</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/ydah/seccomp-ruby/actions/workflows/ci.yml"><img src="https://github.com/ydah/seccomp-ruby/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/ruby-%3E%3D%203.1-ruby.svg" alt="Ruby Version">
+  <img src="https://img.shields.io/badge/libseccomp-%3E%3D%202.5-blue.svg" alt="libseccomp Version">
+  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License"></a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#user-notifications">User Notifications</a> ·
+  <a href="#development">Development</a>
+</p>
+
+---
+
+seccomp-ruby exposes the [libseccomp](https://github.com/seccomp/libseccomp) C API through
+`Seccomp::LowLevel` and provides a Ruby-friendly filter, argument DSL, transaction, and
 user-notification API.
 
 > [!WARNING]
@@ -9,7 +30,31 @@ user-notification API.
 > many system calls; an incomplete allowlist can crash the VM immediately. Always validate a filter
 > in a forked child process before using it in production.
 
-## Requirements
+## Features
+
+- Low-level libseccomp bindings through `Seccomp::LowLevel`
+- Ruby DSL for filters, actions, architectures, and syscall arguments
+- PFC and BPF export, including in-memory BPF on supported libseccomp versions
+- Transactions and precomputation when supported by the linked library
+- User-notification supervision with Ruby IO waiting and timeouts
+- Thread synchronization with `tsync`
+- RBS signatures for the public API
+
+## Installation
+
+Add the gem to your Gemfile:
+
+```ruby
+gem "seccomp-ruby"
+```
+
+Then install it:
+
+```sh
+bundle install
+```
+
+### Requirements
 
 - Linux and CRuby 3.1 or newer
 - libseccomp 2.5 or newer and its development headers
@@ -20,16 +65,9 @@ On Debian or Ubuntu:
 ```sh
 sudo apt-get install libseccomp-dev build-essential
 bundle install
-bundle exec rake compile
 ```
 
-The gem name is currently `seccomp-ruby`:
-
-```ruby
-gem "seccomp-ruby"
-```
-
-## Quick start
+## Quick Start
 
 Construct and inspect filters in the parent process, but load them only after `fork`:
 
@@ -52,6 +90,8 @@ Process.waitpid(pid)
 filter.close
 ```
 
+### Argument Filtering
+
 Argument comparisons use explicit keywords for masked equality:
 
 ```ruby
@@ -59,8 +99,10 @@ filter.allow(:openat, filter.arg(2).masked_eq(mask: 0o3, value: 0))
 filter.deny(:close, filter.arg(0).eq(2), errno: Errno::EBADF)
 ```
 
-Use `Seccomp.supports?` before calling optional APIs. It checks both compile-time availability and
-the runtime API level where applicable:
+### Optional APIs
+
+Use `Seccomp.supports?` before calling optional APIs. It checks compile-time availability and the
+runtime API level where applicable:
 
 ```ruby
 filter.transaction { filter.allow(:read) } if Seccomp.supports?(:transaction)
@@ -68,7 +110,7 @@ filter.precompute if Seccomp.supports?(:precompute)
 notification.add_fd(file) if Seccomp.supports?(:notify_addfd)
 ```
 
-## User notifications
+## User Notifications
 
 `Seccomp::Notifier#receive` integrates with Ruby IO waiting and accepts a timeout. Notification
 errors use normal positive errno values at the Ruby boundary:
@@ -104,7 +146,7 @@ risk an internal `close(2)` being intercepted. Rolling back a transaction that a
 rule requires `Filter#reset` or a new notification rule before loading that filter, due to native
 libseccomp state retained by the rejected transaction.
 
-## Thread and architecture notes
+## Thread and Architecture Notes
 
 - `tsync` applies a filter to every thread. Ruby VM threads require syscalls such as `futex`,
   `rt_sigprocmask`, and `membarrier`; blocking them may terminate or deadlock the VM.
@@ -116,6 +158,7 @@ libseccomp state retained by the rejected transaction.
 ## Development
 
 ```sh
+bundle install
 bundle exec rake compile
 bundle exec rake spec:unit
 bundle exec rake spec:live # all load! calls are fork-isolated
@@ -126,7 +169,11 @@ bundle exec yard stats --list-undoc
 
 The live suite must run on Linux. In a container, use `--security-opt seccomp=unconfined`.
 
+## Contributing
+
+Bug reports and pull requests are welcome at https://github.com/ydah/seccomp-ruby.
+
 ## License
 
-This project retains its existing MIT license. It dynamically links to libseccomp, which is
-licensed under LGPL-2.1.
+Released under the [MIT License](LICENSE.txt). This project dynamically links to
+[libseccomp](https://github.com/seccomp/libseccomp), which is licensed under LGPL-2.1.
