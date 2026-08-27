@@ -9,6 +9,8 @@ RSpec.describe Seccomp::Filter do
     expect(filter.close).to be_nil
     expect(filter).to be_closed
     expect { filter.reset }.to raise_error(Seccomp::ClosedFilterError)
+    expect { filter.precompute }.to raise_error(Seccomp::ClosedFilterError)
+    expect { filter.transaction { nil } }.to raise_error(Seccomp::ClosedFilterError)
     operations = {
       reset: [Seccomp::Action::ALLOW],
       merge: [source.__send__(:context)],

@@ -281,8 +281,6 @@ module Seccomp
     # @raise [NotSupportedError] when unavailable
     # @example `filter.precompute`
     def precompute
-      raise NotSupportedError, "precompute unavailable" unless Seccomp.supports?(:precompute)
-
       synchronize do
         Error.check!(LowLevel.precompute(@context), call: "seccomp_precompute")
       end
@@ -318,8 +316,6 @@ module Seccomp
     # @raise [NotSupportedError] when unavailable
     # @example `filter.transaction { filter.allow(:read) }`
     def transaction
-      raise NotSupportedError, "transactions unavailable" unless Seccomp.supports?(:transaction)
-
       synchronize do
         raise ArgumentError, "nested transactions are not allowed" if @in_transaction
 
