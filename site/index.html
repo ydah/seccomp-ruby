@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Define Linux syscall filters in Ruby. Native CRuby bindings for libseccomp with a readable DSL, argument filtering, and user notifications.">
+    <meta name="theme-color" content="#f8fafc">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="seccomp-ruby — Give your process boundaries.">
+    <meta property="og:description" content="Linux syscall filtering, expressed in Ruby. Build, inspect, and load policies with native libseccomp bindings.">
+    <meta property="og:url" content="https://ydah.github.io/seccomp-ruby/">
+    <link rel="canonical" href="https://ydah.github.io/seccomp-ruby/">
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="./styles.css">
+    <title>seccomp-ruby — Give your process boundaries.</title>
+  </head>
+  <body class="bg-slate-50 font-sans text-slate-900 antialiased">
+    <a href="#main" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-white focus:p-4">Skip to content</a>
+    <header class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 py-6 sm:px-10 lg:px-16">
+      <a href="./" class="flex items-center gap-3 text-lg font-bold" aria-label="seccomp-ruby home">
+        <svg class="size-8 text-red-700" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M11 5H5v22h6m10-22h6v22h-6M12 16h8"/></svg>
+        seccomp-ruby
+      </a>
+      <nav aria-label="Main navigation" class="flex items-center gap-6 text-sm font-medium sm:gap-8">
+        <a href="#features" class="py-2 hover:text-red-700">Features</a>
+        <a href="#install" class="py-2 hover:text-red-700">Install</a>
+        <a href="https://github.com/ydah/seccomp-ruby" class="inline-flex items-center gap-2 py-2 hover:text-red-700">GitHub <svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a>
+      </nav>
+    </header>
+
+    <main id="main">
+      <section aria-labelledby="hero-title" class="mx-auto max-w-7xl px-6 pb-12 pt-12 sm:px-10 sm:pt-20 lg:px-16 lg:pb-16">
+        <div class="grid items-center gap-14 lg:grid-cols-2 lg:gap-12">
+          <div>
+            <p class="mb-6 flex items-center gap-2 text-sm font-medium text-slate-600"><span class="size-2 rounded-full bg-red-700" aria-hidden="true"></span> Native CRuby bindings for libseccomp</p>
+            <h1 id="hero-title" class="text-5xl leading-tight font-semibold sm:text-6xl xl:text-7xl">Give your<br>process<br>boundaries.</h1>
+            <p class="mt-6 max-w-md text-lg leading-relaxed text-slate-600">Decide which system calls your Ruby process can make. Write the policy in Ruby. Let the Linux kernel enforce it.</p>
+            <div class="mt-8 flex flex-wrap items-center gap-4">
+              <a href="#install" class="rounded-md bg-red-700 px-6 py-3 text-sm font-semibold text-white hover:bg-red-800">Get started</a>
+              <a href="https://github.com/ydah/seccomp-ruby#quick-start" class="rounded-md border border-slate-300 bg-white px-6 py-3 text-sm font-semibold hover:border-slate-500">Read the docs</a>
+            </div>
+            <p class="mt-6 text-sm text-slate-500">Linux only. Ruby-friendly by design.</p>
+          </div>
+
+          <figure class="min-w-0 rounded-xl border border-slate-200 bg-white shadow-sm">
+            <div class="flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4 text-sm sm:px-6">
+              <span class="font-mono text-slate-600">policy.rb</span>
+              <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-600">Define &amp; inspect</span>
+            </div>
+            <pre tabindex="0" aria-label="Ruby example defining and inspecting a syscall policy without loading it" class="overflow-x-auto p-5 font-mono text-xs leading-7 sm:p-6 sm:text-sm"><code><span class="text-red-700">require</span> "libseccomp"
+
+filter = Seccomp.filter(default: <span class="text-red-700">:kill_process</span>) <span class="text-red-700">do</span>
+  no_new_privs <span class="text-red-700">true</span>
+  allow <span class="text-red-700">:read</span>, <span class="text-red-700">:write</span>
+  allow <span class="text-red-700">:exit</span>, <span class="text-red-700">:exit_group</span>, <span class="text-red-700">:rt_sigreturn</span>
+  deny <span class="text-red-700">:ptrace</span>, errno: Errno::EPERM
+<span class="text-red-700">end</span>
+
+puts filter.to_pfc
+filter.close</code></pre>
+            <div class="border-t border-slate-200 bg-slate-50 px-5 py-5 sm:px-6">
+              <div class="mb-3 flex justify-between text-xs font-medium text-slate-500"><span>System call</span><span>Policy decision</span></div>
+              <div class="grid grid-cols-2 border-r-4 border-slate-300 font-mono text-sm">
+                <span class="border-b border-slate-200 py-3">read, write</span><span class="border-b border-slate-200 py-3 pr-4 text-right">allow <span aria-hidden="true">✓</span></span>
+                <span class="border-b border-slate-200 py-3 text-red-700">ptrace</span><span class="border-b border-slate-200 py-3 pr-4 text-right text-red-700">EPERM <span aria-hidden="true">×</span></span>
+                <span class="py-3 text-slate-500">unlisted calls</span><span class="py-3 pr-4 text-right text-slate-500">kill process</span>
+              </div>
+            </div>
+            <figcaption class="rounded-b-xl border-t border-slate-200 px-5 py-4 text-xs leading-relaxed text-slate-500 sm:px-6">Illustrative policy, not a complete Ruby allowlist. This example only inspects the filter; it does not load it.</figcaption>
+          </figure>
+        </div>
+        <dl class="mt-14 grid grid-cols-2 gap-6 border-t border-slate-200 pt-7 text-sm sm:grid-cols-4 lg:mt-20">
+          <div><dt class="text-slate-500">Platform</dt><dd class="mt-1 font-semibold">Linux</dd></div>
+          <div><dt class="text-slate-500">Runtime</dt><dd class="mt-1 font-semibold tabular-nums">CRuby 3.1+</dd></div>
+          <div><dt class="text-slate-500">Native library</dt><dd class="mt-1 font-semibold tabular-nums">libseccomp 2.5+</dd></div>
+          <div><dt class="text-slate-500">License</dt><dd class="mt-1 font-semibold">MIT</dd></div>
+        </dl>
+      </section>
+
+      <section id="features" aria-labelledby="features-title" class="scroll-mt-8 bg-white py-16 sm:py-24">
+        <div class="mx-auto max-w-7xl px-6 sm:px-10 lg:px-16">
+          <div class="grid gap-8 lg:grid-cols-2 lg:gap-12">
+            <h2 id="features-title" class="text-4xl leading-tight font-semibold sm:text-5xl">Small rules.<br>Precise control.</h2>
+            <p class="max-w-lg self-end text-lg leading-relaxed text-slate-600">Start with a readable filter DSL. Match individual arguments, inspect the generated policy, or work directly with the libseccomp API.</p>
+          </div>
+          <div class="mt-12 grid gap-10 lg:grid-cols-2 lg:gap-12">
+            <div class="min-w-0 rounded-lg bg-slate-50 p-6 sm:p-8">
+              <h3 class="text-lg font-semibold">Go beyond the syscall name.</h3>
+              <p class="mt-3 max-w-md text-sm leading-relaxed text-slate-600">Compare file descriptors, flags, and other arguments. This rule returns EBADF when a process tries to close standard error.</p>
+              <pre tabindex="0" aria-label="Ruby argument filtering example" class="mt-6 overflow-x-auto font-mono text-sm leading-7"><code>filter.deny(
+  <span class="text-red-700">:close</span>,
+  filter.arg(<span class="text-red-700">0</span>).eq(<span class="text-red-700">2</span>),
+  errno: Errno::EBADF
+)</code></pre>
+              <a href="https://github.com/ydah/seccomp-ruby#argument-filtering" class="mt-6 inline-block text-sm font-semibold underline decoration-slate-300 underline-offset-4 hover:text-red-700">Explore argument filtering</a>
+            </div>
+            <div class="divide-y divide-slate-200">
+              <article class="pb-6">
+                <h3 class="text-lg font-semibold">Inspect before you load</h3>
+                <p class="mt-2 text-sm leading-relaxed text-slate-600">Export human-readable pseudo filter code or BPF. Review the policy before applying it to a process.</p>
+              </article>
+              <article class="py-6">
+                <h3 class="text-lg font-semibold">Supervise from Ruby</h3>
+                <p class="mt-2 text-sm leading-relaxed text-slate-600">Receive syscall notifications with Ruby IO waiting and timeouts. Respond through the user-notification API.</p>
+              </article>
+              <article class="pt-6">
+                <h3 class="text-lg font-semibold">Reach the native API</h3>
+                <p class="mt-2 text-sm leading-relaxed text-slate-600">Use <code class="font-mono text-xs">Seccomp::LowLevel</code> for direct bindings. RBS signatures describe the public API; feature checks expose optional library support.</p>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" aria-labelledby="install-title" class="mx-auto max-w-7xl scroll-mt-8 px-6 py-16 sm:px-10 sm:py-24 lg:px-16">
+        <div class="grid gap-10 lg:grid-cols-2 lg:gap-12">
+          <div>
+            <h2 id="install-title" class="text-4xl leading-tight font-semibold sm:text-5xl">Your first policy<br>starts here.</h2>
+            <p class="mt-5 max-w-sm leading-relaxed text-slate-600">Use a Linux environment with CRuby, libseccomp development headers, and a C compiler.</p>
+            <a href="https://github.com/ydah/seccomp-ruby/tree/main/examples" class="mt-6 inline-block text-sm font-semibold underline decoration-slate-300 underline-offset-4 hover:text-red-700">Browse runnable examples</a>
+          </div>
+          <ol class="min-w-0 space-y-6">
+            <li>
+              <h3 class="flex items-center gap-3 text-sm font-semibold"><span class="flex size-6 shrink-0 items-center justify-center rounded-full border border-slate-300 text-xs tabular-nums">1</span> Install system dependencies</h3>
+              <p class="mb-3 mt-2 text-sm text-slate-500">On Debian or Ubuntu:</p>
+              <pre tabindex="0" aria-label="Install Linux build dependencies" class="overflow-x-auto rounded-md border border-slate-200 bg-white p-4 font-mono text-sm leading-6"><code>sudo apt-get install libseccomp-dev build-essential</code></pre>
+            </li>
+            <li>
+              <h3 class="mb-3 flex items-center gap-3 text-sm font-semibold"><span class="flex size-6 shrink-0 items-center justify-center rounded-full border border-slate-300 text-xs tabular-nums">2</span> Add to your Gemfile</h3>
+              <pre tabindex="0" aria-label="Gemfile dependency" class="overflow-x-auto rounded-md border border-slate-200 bg-white p-4 font-mono text-sm leading-6"><code>gem <span class="text-red-700">"seccomp-ruby"</span></code></pre>
+            </li>
+            <li>
+              <h3 class="mb-3 flex items-center gap-3 text-sm font-semibold"><span class="flex size-6 shrink-0 items-center justify-center rounded-full border border-slate-300 text-xs tabular-nums">3</span> Install the gem</h3>
+              <pre tabindex="0" aria-label="Install the gem with Bundler" class="overflow-x-auto rounded-md border border-slate-200 bg-white p-4 font-mono text-sm leading-6"><code>bundle install</code></pre>
+            </li>
+          </ol>
+        </div>
+        <aside aria-labelledby="load-note" class="mt-12 border-l-4 border-red-700 bg-white p-6 sm:mt-16 sm:p-8">
+          <h3 id="load-note" class="font-semibold">A loaded filter is a one-way decision.</h3>
+          <p class="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600">Filters cannot be removed or relaxed before the process exits. Ruby itself needs many syscalls; an incomplete allowlist can terminate the VM. Always validate filters in a forked child process.</p>
+          <a href="https://github.com/ydah/seccomp-ruby#quick-start" class="mt-4 inline-block text-sm font-semibold text-red-700 underline underline-offset-4 hover:text-red-800">Read the fork-isolated quick start</a>
+        </aside>
+      </section>
+    </main>
+
+    <footer class="border-t border-slate-200 bg-white">
+      <div class="mx-auto flex max-w-7xl flex-col justify-between gap-6 px-6 py-8 text-sm sm:flex-row sm:items-center sm:px-10 lg:px-16">
+        <div><p class="font-semibold">seccomp-ruby</p><p class="mt-1 text-slate-500">Built by <a href="https://github.com/ydah" class="underline underline-offset-4 hover:text-red-700">Yudai Takada</a>. Released under MIT.</p></div>
+        <nav aria-label="Project links" class="flex flex-wrap gap-6 text-slate-600">
+          <a href="https://github.com/ydah/seccomp-ruby" class="py-2 hover:text-red-700">Source</a>
+          <a href="https://github.com/ydah/seccomp-ruby/issues" class="py-2 hover:text-red-700">Issues</a>
+          <a href="https://github.com/ydah/seccomp-ruby/blob/main/LICENSE.txt" class="py-2 hover:text-red-700">License</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

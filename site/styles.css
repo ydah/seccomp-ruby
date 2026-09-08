@@ -1,0 +1,19 @@
+@import "tailwindcss" source(none);
+@source "./index.html";
+
+@theme {
+  --font-sans: "Avenir Next", Avenir, "Segoe UI", sans-serif;
+}
+
+@layer base {
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+  a:focus-visible, pre:focus-visible {
+    outline: 2px solid var(--color-red-700);
+    outline-offset: 4px;
+  }
+  ::selection {
+    background: var(--color-red-100);
+    color: var(--color-slate-900);
+  }
+}

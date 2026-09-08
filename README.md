@@ -169,6 +169,22 @@ bundle exec yard stats --list-undoc
 
 The live suite must run on Linux. In a container, use `--security-opt seccomp=unconfined`.
 
+### Landing page
+
+The GitHub Pages landing page lives in `site/`. Build it with Node.js 24:
+
+```sh
+npm --prefix site ci
+npm --prefix site run build
+python3 -m http.server 8000 --directory site/dist
+```
+
+Open http://localhost:8000 to preview it. Edit `site/index.html` and rebuild to see changes.
+
+In the repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
+The `GitHub Pages` workflow builds pull requests and deploys changes to `site/` on `main`
+to https://ydah.github.io/seccomp-ruby/. It can also be run manually.
+
 ## Contributing
 
 Bug reports and pull requests are welcome at https://github.com/ydah/seccomp-ruby.
