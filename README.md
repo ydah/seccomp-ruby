@@ -1,4 +1,7 @@
-<h1 align="center">seccomp-ruby</h1>
+<h1 align="center">
+  <a href="https://ydah.github.io/seccomp-ruby/"><img src="site/favicon.svg" width="80" alt=""></a><br>
+  seccomp-ruby
+</h1>
 
 <p align="center">
   <strong>Native CRuby bindings for libseccomp</strong>
@@ -6,17 +9,11 @@
 
 <p align="center">
   <a href="https://rubygems.org/gems/seccomp-ruby"><img src="https://img.shields.io/gem/v/seccomp-ruby?style=flat-square&amp;label=gem&amp;color=319e8c&amp;logo=rubygems&amp;logoColor=white" alt="RubyGems version"></a>
-  <a href="https://rubygems.org/gems/seccomp-ruby"><img src="https://img.shields.io/gem/dt/seccomp-ruby?style=flat-square&amp;label=downloads&amp;color=4d69af" alt="Total RubyGems downloads"></a>
   <a href="https://rubygems.org/gems/seccomp-ruby"><img src="https://img.shields.io/badge/Ruby-3.1%2B-cc342d?style=flat-square&amp;logo=ruby&amp;logoColor=white" alt="Ruby &gt;= 3.1.0"></a>
   <a href="https://github.com/ydah/seccomp-ruby/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/seccomp-ruby/ci.yml?style=flat-square&amp;branch=main&amp;label=CI" alt="CI status"></a>
-  <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-356aa0?style=flat-square" alt="MIT license"></a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/ydah/seccomp-ruby/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/ydah/seccomp-ruby/codeql.yml?style=flat-square&amp;branch=main&amp;label=CodeQL" alt="CodeQL status"></a>
-  <a href="https://github.com/ydah/seccomp-ruby/issues"><img src="https://img.shields.io/github/issues/ydah/seccomp-ruby?style=flat-square&amp;label=issues" alt="Open issues"></a>
-  <img src="https://img.shields.io/badge/libseccomp-%3E%3D%202.5-blue.svg" alt="libseccomp Version">
-</p>
+<p align="center"><a href="https://ydah.github.io/seccomp-ruby/">Website</a></p>
 
 <p align="center">
   <a href="#features">Features</a> ·
